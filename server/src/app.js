@@ -51,6 +51,11 @@ app.get("/api/health", async (req, res) => {
 // Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminUserRoutes);
+// Alias DELETE /api/users/:id menuju handler manajemen pengguna
+app.delete("/api/users/:id", (req, res, next) => {
+  req.url = `/users/${req.params.id}`;
+  adminUserRoutes(req, res, next);
+});
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/loans", loanRoutes);
 app.use("/api/handover", handoverRoutes);

@@ -29,7 +29,7 @@ router.get("/users", async (req, res) => {
     const providerFilter = String(req.query.provider || "").trim();
     const activeFilter = req.query.is_active;
 
-    const conditions = [];
+    const conditions = ["u.deleted_at IS NULL"];
     const params = [];
 
     if (search) {
@@ -102,6 +102,7 @@ router.get("/users", async (req, res) => {
         COUNT(*) FILTER (WHERE registration_status = 'approved') AS approved,
         COUNT(*) FILTER (WHERE registration_status = 'rejected') AS rejected
       FROM users
+      WHERE deleted_at IS NULL
     `);
 
     res.json({
@@ -154,7 +155,7 @@ router.get("/users/:id", async (req, res) => {
       JOIN roles r ON r.role_id = u.role_id
       LEFT JOIN users appr ON appr.user_id = u.approved_by
       LEFT JOIN users rej ON rej.user_id = u.rejected_by
-      WHERE u.user_id = $1`,
+      WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
       [id]
     );
 
@@ -306,7 +307,7 @@ const handleApprove = async (req, res) => {
       `SELECT u.user_id, u.full_name, u.email, u.registration_status, r.role_name AS role
          FROM users u
          JOIN roles r ON r.role_id = u.role_id
-        WHERE u.user_id = $1`,
+        WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
       [id]
     );
 
@@ -385,7 +386,7 @@ const handleDecline = async (req, res) => {
     const { rows: userRows } = await db.query(
       `SELECT u.user_id, u.full_name, u.email, u.registration_status
          FROM users u
-        WHERE u.user_id = $1`,
+        WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
       [id]
     );
 
@@ -464,7 +465,7 @@ router.patch("/users/:id/status", async (req, res) => {
       `UPDATE users
           SET is_active = $1,
               updated_at = NOW()
-        WHERE user_id = $2
+        WHERE user_id = $2 AND deleted_at IS NULL
         RETURNING user_id, full_name, email, is_active`,
       [isActive, id]
     );
@@ -494,6 +495,140 @@ router.patch("/users/:id/status", async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, message: "Gagal mengubah status akun: " + err.message });
+  }
+});
+
+// DELETE /api/admin/users/:id -> Hapus akun pengguna oleh Tendik
+router.delete("/users/:id", async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ success: false, message: "ID pengguna tidak valid" });
+    }
+
+    // 1. Otorisasi ketat: hanya peran Tendik yang dapat menghapus akun
+    if (req.user?.role !== "Tendik") {
+      return res.status(403).json({
+        success: false,
+        message: "Hanya Tendik yang memiliki hak akses untuk menghapus akun pengguna",
+      });
+    }
+
+    // 2. Cegah penghapusan diri sendiri
+    if (id === req.user.user_id) {
+      return res.status(400).json({
+        success: false,
+        message: "Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif digunakan",
+      });
+    }
+
+    // 3. Periksa keberadaan target pengguna
+    const { rows: userRows } = await db.query(
+      `SELECT u.user_id, u.full_name, u.email, u.is_active, u.deleted_at, r.role_name AS role
+         FROM users u
+         JOIN roles r ON r.role_id = u.role_id
+        WHERE u.user_id = $1`,
+      [id]
+    );
+
+    if (userRows.length === 0 || userRows[0].deleted_at) {
+      return res.status(404).json({ success: false, message: "Pengguna tidak ditemukan" });
+    }
+
+    const targetUser = userRows[0];
+
+    // 4. Validasi Integritas Data:
+    // Sebelum menghapus akun pengguna target, periksa apakah pengguna masih memiliki transaksi
+    // peminjaman yang berstatus aktif/berjalan atau tanggungan barang yang belum dikembalikan.
+    const { rows: activeLoans } = await db.query(
+      `SELECT lr.request_id, lr.request_status, lt.transaction_status
+         FROM loan_requests lr
+         LEFT JOIN loan_transactions lt ON lt.request_id = lr.request_id
+        WHERE lr.borrower_id = $1
+          AND (
+            lr.request_status IN ('pending', 'approved')
+            OR lt.transaction_status IN ('borrowed', 'overdue')
+          )
+        LIMIT 1`,
+      [id]
+    );
+
+    if (activeLoans.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Pengguna tidak dapat dihapus karena masih memiliki transaksi peminjaman aktif atau tanggungan barang yang belum dikembalikan",
+      });
+    }
+
+    // 5. Penanganan Relasi Database:
+    // Periksa apakah pengguna memiliki riwayat transaksi yang sudah selesai atau relasi penting lainnya.
+    // Jika ada, lakukan soft-delete (isi deleted_at & is_active = false) agar histori transaksi
+    // peminjaman, pengembalian, dan laporan tidak rusak.
+    // Jika tidak ada riwayat transaksi sama sekali, hapus secara permanen (hard-delete).
+    const { rows: historyRows } = await db.query(
+      `SELECT 1 FROM (
+         SELECT borrower_id AS uid FROM loan_requests WHERE borrower_id = $1
+         UNION ALL
+         SELECT approver_id AS uid FROM approval_decisions WHERE approver_id = $1
+         UNION ALL
+         SELECT handover_by AS uid FROM loan_transactions WHERE handover_by = $1
+         UNION ALL
+         SELECT confirmed_by AS uid FROM return_inspections WHERE confirmed_by = $1
+         UNION ALL
+         SELECT user_id AS uid FROM point_transactions WHERE user_id = $1
+         UNION ALL
+         SELECT user_id AS uid FROM reward_awards WHERE user_id = $1
+       ) t LIMIT 1`,
+      [id]
+    );
+
+    const hasHistory = historyRows.length > 0;
+
+    if (hasHistory) {
+      await db.query(
+        `UPDATE users
+            SET deleted_at = NOW(),
+                is_active = FALSE,
+                updated_at = NOW()
+          WHERE user_id = $1`,
+        [id]
+      );
+    } else {
+      await db.query("DELETE FROM users WHERE user_id = $1", [id]);
+    }
+
+    // 6. Catat aktivitas penghapusan ke audit_logs
+    await db.query(
+      `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
+       VALUES ($1, 'delete_user', 'user', $2, $3)`,
+      [
+        req.user.user_id,
+        id,
+        JSON.stringify({
+          deleted_user_id: id,
+          deleted_user_name: targetUser.full_name,
+          deleted_user_email: targetUser.email,
+          role: targetUser.role,
+          method: hasHistory ? "soft_delete" : "hard_delete",
+          deleted_by: req.user.full_name,
+        }),
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: `Akun pengguna ${targetUser.full_name} (${targetUser.email}) berhasil dihapus`,
+      data: {
+        user_id: id,
+        full_name: targetUser.full_name,
+        email: targetUser.email,
+        method: hasHistory ? "soft_delete" : "hard_delete",
+      },
+    });
+  } catch (err) {
+    console.error("Gagal menghapus akun pengguna:", err);
+    res.status(500).json({ success: false, message: "Gagal menghapus akun: " + err.message });
   }
 });
 

@@ -32,6 +32,7 @@ export default function KelolaAkunPage() {
   const [detailUser, setDetailUser] = useState(null)
   const [acceptModal, setAcceptModal] = useState({ open: false, user: null, loading: false })
   const [declineModal, setDeclineModal] = useState({ open: false, user: null, reason: '', loading: false })
+  const [deleteModal, setDeleteModal] = useState({ open: false, user: null, loading: false })
 
   // State Form Tambah Akun
   const [formData, setFormData] = useState({
@@ -183,6 +184,27 @@ export default function KelolaAkunPage() {
     } catch (err) {
       showToast(err.message || 'Gagal menolak akun', 'danger')
       setDeclineModal((prev) => ({ ...prev, loading: false }))
+    }
+  }
+
+  // Aksi Hapus Akun Pengguna oleh Tendik
+  const handleConfirmDelete = async () => {
+    if (!deleteModal.user) return
+    setDeleteModal((prev) => ({ ...prev, loading: true }))
+
+    try {
+      const res = await api(`/admin/users/${deleteModal.user.user_id}`, {
+        method: 'DELETE',
+      })
+      showToast(res.message || `Akun "${deleteModal.user.full_name}" berhasil dihapus.`, 'success')
+      setDeleteModal({ open: false, user: null, loading: false })
+      if (detailUser && detailUser.user_id === deleteModal.user.user_id) {
+        setDetailUser(null)
+      }
+      refreshUsers()
+    } catch (err) {
+      showToast(err.message || 'Gagal menghapus akun pengguna', 'danger')
+      setDeleteModal((prev) => ({ ...prev, loading: false }))
     }
   }
 
@@ -557,6 +579,19 @@ export default function KelolaAkunPage() {
                               Detail
                             </button>
                           )}
+
+                          {/* Tombol Hapus Akun (khusus Tendik, disembunyikan untuk akun sendiri) */}
+                          {currentUser?.role === ROLES.TENDIK && u.user_id !== currentUser?.user_id && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteModal({ open: true, user: u, loading: false })}
+                              className="inline-flex items-center gap-1.5 rounded-[8px] border border-danger/30 bg-red-50/70 hover:bg-red-100 text-danger px-2.5 py-1.5 text-[13px] font-bold transition cursor-pointer"
+                              title={`Hapus akun ${u.full_name}`}
+                            >
+                              <Icon name="trash" size={14} />
+                              <span>Hapus</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -925,13 +960,118 @@ export default function KelolaAkunPage() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setDetailUser(null)}
-              className="w-full h-[40px] bg-navy text-white rounded-[10px] text-[14px] font-semibold hover:bg-navy/90 transition cursor-pointer"
-            >
-              Tutup
-            </button>
+            <div className="flex items-center gap-3">
+              {currentUser?.role === ROLES.TENDIK && detailUser.user_id !== currentUser?.user_id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const u = detailUser
+                    setDeleteModal({ open: true, user: u, loading: false })
+                  }}
+                  className="flex-1 h-[40px] border border-danger/40 bg-red-50 hover:bg-red-100 text-danger rounded-[10px] text-[14px] font-bold transition cursor-pointer inline-flex items-center justify-center gap-2"
+                >
+                  <Icon name="trash" size={16} />
+                  <span>Hapus Akun</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailUser(null)}
+                className={`h-[40px] bg-navy text-white rounded-[10px] text-[14px] font-semibold hover:bg-navy/90 transition cursor-pointer ${
+                  currentUser?.role === ROLES.TENDIK && detailUser.user_id !== currentUser?.user_id
+                    ? 'flex-1'
+                    : 'w-full'
+                }`}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL 5: Konfirmasi Hapus Akun Pengguna oleh Tendik */}
+      {deleteModal.open && deleteModal.user && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-[16px] max-w-[480px] w-full p-6 shadow-xl flex flex-col gap-5">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-full bg-red-100 text-danger flex items-center justify-center shrink-0">
+                <Icon name="trash" size={24} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-[18px] font-bold text-dark">Hapus Akun Pengguna?</h3>
+                <p className="text-[13px] text-muted mt-0.5">
+                  Tindakan ini tidak dapat dibatalkan. Pastikan akun yang akan dihapus sudah benar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteModal({ open: false, user: null, loading: false })}
+                disabled={deleteModal.loading}
+                className="text-muted hover:text-dark p-1 rounded-md cursor-pointer disabled:opacity-50"
+              >
+                <Icon name="x" size={20} />
+              </button>
+            </div>
+
+            {/* Identitas Akun Target */}
+            <div className="p-3.5 bg-surface rounded-[10px] border border-border-subtle/50 text-[13px] space-y-2">
+              <div className="flex justify-between">
+                <span className="text-muted">Nama Pengguna:</span>
+                <span className="font-bold text-dark">{deleteModal.user.full_name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Alamat Email:</span>
+                <span className="font-semibold text-dark font-mono text-[12px]">{deleteModal.user.email}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Role:</span>
+                <span className="font-bold text-navy">{ROLE_LABEL[deleteModal.user.role] || deleteModal.user.role}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Status Keaktifan:</span>
+                <span className={`font-semibold ${deleteModal.user.is_active ? 'text-emerald-700' : 'text-neutral-600'}`}>
+                  {deleteModal.user.is_active ? 'Aktif' : 'Nonaktif'}
+                </span>
+              </div>
+            </div>
+
+            {/* Peringatan & Aturan Bisnis */}
+            <div className="p-3 bg-red-50/80 rounded-[10px] border border-red-200 flex items-start gap-2.5 text-[12px] text-red-900 leading-[18px]">
+              <Icon name="alert-circle" size={18} className="text-danger shrink-0 mt-0.5" />
+              <div>
+                <strong>Peringatan Penting:</strong> Penghapusan akun pengguna bersifat permanen. Riwayat transaksi peminjaman yang telah selesai akan tetap diarsipkan agar integritas data laporan tidak rusak. Akun yang memiliki peminjaman aktif atau tanggungan barang tidak dapat dihapus.
+              </div>
+            </div>
+
+            {/* Tombol Aksi */}
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-border-subtle/40">
+              <button
+                type="button"
+                onClick={() => setDeleteModal({ open: false, user: null, loading: false })}
+                disabled={deleteModal.loading}
+                className="px-4 py-2 text-[14px] font-semibold text-muted hover:text-dark cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deleteModal.loading}
+                className="px-5 py-2.5 bg-danger hover:bg-danger/90 text-white font-bold text-[14px] rounded-[10px] transition shadow-xs cursor-pointer disabled:opacity-75 inline-flex items-center gap-2"
+              >
+                {deleteModal.loading ? (
+                  <>
+                    <Icon name="refresh" className="animate-spin" size={16} />
+                    <span>Menghapus...</span>
+                  </>
+                ) : (
+                  <>
+                    <Icon name="trash" size={16} />
+                    <span>Ya, Hapus Akun</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

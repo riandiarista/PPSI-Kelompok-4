@@ -232,3 +232,134 @@ test("Skenario E: Keamanan dan Hak Akses", async () => {
   assert.equal(badTokenRes.status, 401, "Token tidak valid harus ditolak 401");
 });
 
+test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
+  const peminjamToken = await getAuthToken("peminjam@demo.test");
+  const tendikToken = await getAuthToken("tendik@demo.test");
+
+  // 1. Buat user dummy baru untuk pengujian hapus
+  const testEmail = `delete.user.${Date.now()}@test.test`;
+  const createRes = await req("/api/admin/users", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: {
+      full_name: "User Untuk Dihapus",
+      email: testEmail,
+      password: "passwordAman123",
+      role: "Peminjam",
+    },
+  });
+  assert.equal(createRes.status, 201, "User uji berhasil dibuat");
+  const targetUserId = createRes.data.data.user_id;
+
+  // 2. Non-Tendik (Peminjam) mencoba menghapus -> 403 Forbidden
+  const forbiddenDel = await req(`/api/admin/users/${targetUserId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${peminjamToken}` },
+  });
+  assert.equal(forbiddenDel.status, 403, "Peminjam tidak boleh menghapus akun");
+
+  // 3. Tendik mencoba menghapus akunnya sendiri -> 400 Bad Request
+  // Dapatkan user_id tendik
+  const myProfileRes = await req("/api/auth/me", {
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  const myUserId = myProfileRes.data?.data?.user?.user_id || 2;
+  const selfDelRes = await req(`/api/admin/users/${myUserId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(selfDelRes.status, 400, "Tendik tidak boleh menghapus akun sendiri");
+  assert.match(selfDelRes.data.message, /sendiri/i);
+
+  // 4. Simulasi validasi peminjaman aktif:
+  // Hubungkan loan request pending ke target user
+  const { rows: itemRows } = await db.query("SELECT item_id FROM items LIMIT 1");
+  const itemId = itemRows[0]?.item_id || 1;
+  const now = new Date();
+  const start = new Date(now.getTime() + 86400000);
+  const end = new Date(now.getTime() + 172800000);
+
+  const { rows: loanRows } = await db.query(
+    `INSERT INTO loan_requests (borrower_id, item_id, purpose, planned_start_at, planned_end_at, request_status)
+     VALUES ($1, $2, 'Uji pinjam aktif', $3, $4, 'pending')
+     RETURNING request_id`,
+    [targetUserId, itemId, start, end]
+  );
+  const activeLoanRequestId = loanRows[0].request_id;
+
+  // Coba hapus akun saat masih memiliki peminjaman aktif -> harus ditolak 400
+  const activeLoanDelRes = await req(`/api/admin/users/${targetUserId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(activeLoanDelRes.status, 400, "User dengan peminjaman aktif tidak boleh dihapus");
+  assert.match(activeLoanDelRes.data.message, /aktif|belum dikembalikan/i);
+
+  // Ubah status loan request menjadi 'completed' (transaksi selesai)
+  await db.query(
+    "UPDATE loan_requests SET request_status = 'completed' WHERE request_id = $1",
+    [activeLoanRequestId]
+  );
+
+  // 5. Hapus akun yang transaksinya sudah selesai -> harus berhasil (200 OK)
+  // Karena user memiliki riwayat transaksi selesai di loan_requests, sistem menerapkan soft-delete
+  const successDelRes = await req(`/api/admin/users/${targetUserId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(successDelRes.status, 200, "Penghapusan akun harus sukses 200");
+  assert.equal(successDelRes.data.success, true);
+  assert.equal(successDelRes.data.data.method, "soft_delete");
+
+  // 6. Verifikasi integritas:
+  // - Data riwayat peminjaman tetap ada di database
+  const { rows: verifyLoan } = await db.query(
+    "SELECT request_id, borrower_id FROM loan_requests WHERE request_id = $1",
+    [activeLoanRequestId]
+  );
+  assert.equal(verifyLoan.length, 1, "Histori transaksi tetap utuh");
+
+  // - Akun tidak muncul lagi di daftar pengguna admin
+  const userListRes = await req("/api/admin/users", {
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  const foundInList = userListRes.data?.data?.some((u) => u.user_id === targetUserId);
+  assert.equal(foundInList, false, "Pengguna yang dihapus tidak boleh muncul di daftar");
+
+  // - Detail pengguna di GET /api/admin/users/:id mengembalikan 404
+  const detailRes = await req(`/api/admin/users/${targetUserId}`, {
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(detailRes.status, 404, "Detail pengguna yang dihapus harus 404");
+
+  // - Akun yang dihapus tidak dapat login
+  const loginDelRes = await req("/api/auth/login", {
+    method: "POST",
+    body: { email: testEmail, password: "passwordAman123" },
+  });
+  assert.equal(loginDelRes.status, 403, "Akun yang dihapus tidak boleh bisa login");
+
+  // 7. Pengujian hard-delete untuk akun tanpa riwayat sama sekali
+  const cleanEmail = `clean.del.${Date.now()}@test.test`;
+  const cleanUserRes = await req("/api/admin/users", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: {
+      full_name: "Clean User No History",
+      email: cleanEmail,
+      password: "passwordAman123",
+      role: "Peminjam",
+    },
+  });
+  const cleanUserId = cleanUserRes.data.data.user_id;
+
+  // Hapus via alias rute DELETE /api/users/:id
+  const aliasDelRes = await req(`/api/users/${cleanUserId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(aliasDelRes.status, 200, "Penghapusan lewat alias /api/users/:id harus sukses 200");
+  assert.equal(aliasDelRes.data.data.method, "hard_delete");
+});
+
+
