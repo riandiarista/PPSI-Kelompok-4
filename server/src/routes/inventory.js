@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authenticate } from "../middleware/authenticate.js";
 import { authorize } from "../middleware/authorize.js";
 import { ACCESS } from "../constants/roles.js";
+import { handleUploadSingle } from "../middleware/upload.js";
 import * as inventoryController from "../controllers/inventoryController.js";
 
 const router = Router();
@@ -66,17 +67,27 @@ router.get(
   inventoryController.getItemById
 );
 
-// POST /api/inventory/items -> Tambah barang baru (hanya Tendik)
+// POST /api/inventory/upload -> Upload foto barang inventaris (hanya Tendik)
+router.post(
+  "/upload",
+  authorize(...ACCESS.kelolaBarang),
+  handleUploadSingle("image"),
+  inventoryController.uploadItemPhoto
+);
+
+// POST /api/inventory/items -> Tambah barang baru (hanya Tendik, mendukung JSON atau multipart)
 router.post(
   "/items",
   authorize(...ACCESS.kelolaBarang),
+  handleUploadSingle("image"),
   inventoryController.createItem
 );
 
-// PUT /api/inventory/items/:id -> Ubah data barang (hanya Tendik)
+// PUT /api/inventory/items/:id -> Ubah data barang (hanya Tendik, mendukung JSON atau multipart)
 router.put(
   "/items/:id",
   authorize(...ACCESS.kelolaBarang),
+  handleUploadSingle("image"),
   inventoryController.updateItem
 );
 

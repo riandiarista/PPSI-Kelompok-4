@@ -159,3 +159,136 @@ test("Modul Inventaris: Otorisasi & CRUD Kategori dan Barang", async () => {
   assert.ok(logs.length >= 3, "Harus ada minimal 3 log aktivitas untuk item ini (create, update, toggle)");
 });
 
+test("Modul Inventaris: Fitur Unggah Foto Barang Inventaris oleh Tendik", async () => {
+  const tendikToken = await getAuthToken("tendik@demo.test");
+  const peminjamToken = await getAuthToken("peminjam@demo.test");
+
+  assert.ok(tendikToken, "Tendik token harus valid");
+  assert.ok(peminjamToken, "Peminjam token harus valid");
+
+  // 1. Upload tanpa login -> 401 Unauthorized
+  const noAuthRes = await fetch(`${baseUrl}/api/inventory/upload`, {
+    method: "POST",
+  });
+  assert.equal(noAuthRes.status, 401, "Upload tanpa login harus 401");
+
+  // 2. Upload oleh Peminjam -> 403 Forbidden
+  const formDataPeminjam = new FormData();
+  formDataPeminjam.append(
+    "image",
+    new Blob(["fake-image-bytes"], { type: "image/png" }),
+    "test-peminjam.png"
+  );
+  const forbiddenRes = await fetch(`${baseUrl}/api/inventory/upload`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${peminjamToken}` },
+    body: formDataPeminjam,
+  });
+  assert.equal(forbiddenRes.status, 403, "Peminjam dilarang upload foto barang (403)");
+
+  // 3. Upload tanpa melampirkan file -> 400 Bad Request
+  const emptyForm = new FormData();
+  const emptyRes = await fetch(`${baseUrl}/api/inventory/upload`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: emptyForm,
+  });
+  assert.equal(emptyRes.status, 400, "Upload tanpa file harus ditolak 400");
+
+  // 4. Upload file tidak valid (misal text file) -> 400 Bad Request
+  const badFileForm = new FormData();
+  badFileForm.append(
+    "image",
+    new Blob(["ini bukan gambar"], { type: "text/plain" }),
+    "document.txt"
+  );
+  const badFileRes = await fetch(`${baseUrl}/api/inventory/upload`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: badFileForm,
+  });
+  assert.equal(badFileRes.status, 400, "Format bukan gambar harus ditolak 400");
+  const badFileData = await badFileRes.json();
+  assert.match(badFileData.message, /format file tidak didukung/i);
+
+  // 5. Tendik berhasil mengunggah foto gambar valid (PNG)
+  const validFileForm = new FormData();
+  // Buffer 1x1 pixel PNG
+  const validPngBuffer = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64"
+  );
+  validFileForm.append(
+    "image",
+    new Blob([validPngBuffer], { type: "image/png" }),
+    "kamera-dslr-nikon.png"
+  );
+
+  const uploadRes = await fetch(`${baseUrl}/api/inventory/upload`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: validFileForm,
+  });
+  assert.equal(uploadRes.status, 200, "Upload foto oleh Tendik harus berhasil 200");
+  const uploadData = await uploadRes.json();
+  assert.equal(uploadData.success, true);
+  assert.ok(uploadData.data?.image_url);
+  assert.match(uploadData.data.image_url, /^\/api\/uploads\/items\/item-/);
+  const uploadedImageUrl = uploadData.data.image_url;
+
+  // 6. Buat barang baru dengan menyertakan image_url
+  const { rows: categories } = await db.query("SELECT category_id FROM item_categories LIMIT 1");
+  const catId = categories[0].category_id;
+  const itemName = `Kamera DSLR D7500 ${Date.now()}`;
+
+  const createItemWithImgRes = await req("/api/inventory/items", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: {
+      category_id: catId,
+      item_name: itemName,
+      item_condition: "good",
+      availability_status: "available",
+      image_url: uploadedImageUrl,
+    },
+  });
+  assert.equal(createItemWithImgRes.status, 201, "Barang dengan foto harus berhasil dibuat");
+  assert.equal(createItemWithImgRes.data.data.image_url, uploadedImageUrl);
+  const createdItemId = createItemWithImgRes.data.data.item_id;
+
+  // 7. Verifikasi file foto dapat diakses secara statis melalui endpoint
+  const staticRes = await fetch(`${baseUrl}${uploadedImageUrl}`);
+  assert.equal(staticRes.status, 200, "File foto harus dapat diakses statis via URL");
+
+  // Juga dapat diakses via /uploads/items/...
+  const cleanPath = uploadedImageUrl.replace("/api", "");
+  const directStaticRes = await fetch(`${baseUrl}${cleanPath}`);
+  assert.equal(directStaticRes.status, 200, "File foto juga dapat diakses via /uploads/items/...");
+
+  // 8. Edit barang tanpa mengubah foto -> image_url lama tetap dipertahankan
+  const updateWithoutImgRes = await req(`/api/inventory/items/${createdItemId}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: {
+      category_id: catId,
+      item_name: `${itemName} Updated`,
+      item_condition: "good",
+      availability_status: "available",
+    },
+  });
+  assert.equal(updateWithoutImgRes.status, 200, "Update barang tanpa ubah foto harus berhasil");
+  assert.equal(
+    updateWithoutImgRes.data.data.image_url,
+    uploadedImageUrl,
+    "image_url lama harus tetap dipertahankan"
+  );
+
+  // 9. Ambil detail barang -> image_url tampil lengkap
+  const getItemRes = await req(`/api/inventory/items/${createdItemId}`, {
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(getItemRes.status, 200);
+  assert.equal(getItemRes.data.data.image_url, uploadedImageUrl);
+});
+
+

@@ -146,16 +146,50 @@ export async function getItemById(req, res, next) {
   }
 }
 
+/**
+ * Mengunggah file foto barang inventaris (hanya Tendik).
+ * Mengembalikan static URL yang dapat diakses oleh frontend.
+ */
+export async function uploadItemPhoto(req, res, next) {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: "File foto barang tidak ditemukan. Harap sertakan file gambar.",
+      });
+    }
+
+    const imageUrl = `/api/uploads/items/${req.file.filename}`;
+
+    res.status(200).json({
+      success: true,
+      message: "Foto barang berhasil diunggah",
+      data: {
+        filename: req.file.filename,
+        image_url: imageUrl,
+        size: req.file.size,
+        mimetype: req.file.mimetype,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function createItem(req, res, next) {
   try {
-    const { item_name, category_id, item_condition, availability_status, image_url } = req.body;
+    const { item_name, category_id, item_condition, availability_status } = req.body;
+    let imageUrl = req.body?.image_url;
+    if (req.file) {
+      imageUrl = `/api/uploads/items/${req.file.filename}`;
+    }
 
     const newItem = await inventoryService.createItem({
       item_name,
       category_id,
       item_condition,
       availability_status,
-      image_url,
+      image_url: imageUrl,
       actorUserId: req.user?.user_id,
       actorName: req.user?.full_name,
     });
@@ -173,7 +207,11 @@ export async function createItem(req, res, next) {
 export async function updateItem(req, res, next) {
   try {
     const id = Number(req.params.id);
-    const { item_name, category_id, item_condition, availability_status, image_url } = req.body;
+    const { item_name, category_id, item_condition, availability_status } = req.body;
+    let imageUrl = req.body?.image_url;
+    if (req.file) {
+      imageUrl = `/api/uploads/items/${req.file.filename}`;
+    }
 
     const updatedItem = await inventoryService.updateItem({
       item_id: id,
@@ -181,7 +219,7 @@ export async function updateItem(req, res, next) {
       category_id,
       item_condition,
       availability_status,
-      image_url,
+      image_url: imageUrl,
       actorUserId: req.user?.user_id,
       actorName: req.user?.full_name,
     });

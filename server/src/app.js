@@ -1,6 +1,8 @@
 
 import express from "express";
 import cors from "cors";
+import path from "path";
+import { fileURLToPath } from "url";
 import db from "./config/db.js";
 import authRoutes from "./routes/auth.js";
 import adminUserRoutes from "./routes/adminUsers.js";
@@ -11,6 +13,14 @@ import pointsRoutes from "./routes/points.js";
 import auditLogRoutes from "./routes/auditLogs.js";
 
 const app = express();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const uploadsDir = path.join(__dirname, "..", "uploads");
+
+// Serve folder upload statis untuk foto barang inventaris
+app.use("/uploads", express.static(uploadsDir));
+app.use("/api/uploads", express.static(uploadsDir));
 
 // Middleware
 app.use(

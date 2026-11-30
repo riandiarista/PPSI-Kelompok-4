@@ -24,15 +24,16 @@ export function setToken(token) {
  */
 export async function api(path, { method = 'GET', body } = {}) {
   const token = getToken()
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
   let res
   try {
     res = await fetch(`/api${path}`, {
       method,
       headers: {
-        'Content-Type': 'application/json',
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: isFormData ? body : (body ? JSON.stringify(body) : undefined),
     })
   } catch {
     throw new Error(UNREACHABLE)

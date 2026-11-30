@@ -432,10 +432,28 @@ export default function KatalogBarangPage() {
                     } ${isAvailable ? 'cursor-pointer' : ''}`}
                   >
                     <div>
-                      {/* Placeholder Foto Barang */}
-                      <div className="mb-3.5 flex h-32 w-full select-none items-center justify-center rounded-[10px] bg-[#E5EAE8]/70 text-[13px] font-medium text-neutral-400">
-                        Foto barang
-                      </div>
+                      {/* Foto Barang */}
+                      {item.image_url ? (
+                        <div className="mb-3.5 h-32 w-full overflow-hidden rounded-[10px] bg-neutral-100 border border-neutral-200/60 flex items-center justify-center">
+                          <img
+                            src={item.image_url}
+                            alt={item.item_name}
+                            className="h-full w-full object-cover"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null
+                              e.currentTarget.style.display = 'none'
+                              if (e.currentTarget.parentElement) {
+                                e.currentTarget.parentElement.innerHTML =
+                                  '<div class="flex h-32 w-full select-none items-center justify-center rounded-[10px] bg-[#E5EAE8]/70 text-[13px] font-medium text-neutral-400">Foto barang</div>'
+                              }
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <div className="mb-3.5 flex h-32 w-full select-none items-center justify-center rounded-[10px] bg-[#E5EAE8]/70 text-[13px] font-medium text-neutral-400">
+                          Foto barang
+                        </div>
+                      )}
 
                       {/* Nama Barang */}
                       <h3 className="line-clamp-1 text-[15px] font-bold text-[#14231F]">
@@ -518,6 +536,19 @@ export default function KatalogBarangPage() {
                   </span>
                 )}
               </div>
+
+              {selectedItem?.image_url && (
+                <div className="mt-3 h-32 w-full overflow-hidden rounded-[10px] bg-neutral-100 border border-neutral-200/70">
+                  <img
+                    src={selectedItem.image_url}
+                    alt={selectedItem.item_name}
+                    className="h-full w-full object-cover"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none'
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Error Notifikasi Form */}

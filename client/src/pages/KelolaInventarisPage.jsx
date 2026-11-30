@@ -57,7 +57,11 @@ export default function KelolaInventarisPage() {
     category_id: '',
     item_condition: 'good',
     availability_status: 'available',
+    image_url: '',
   })
+  const [imageFile, setImageFile] = useState(null)
+  const [imagePreview, setImagePreview] = useState('')
+  const [uploadingImage, setUploadingImage] = useState(false)
   const [catFormData, setCatFormData] = useState({ category_name: '' })
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState('')
@@ -126,8 +130,40 @@ export default function KelolaInventarisPage() {
       category_id: categories[0]?.category_id ? String(categories[0].category_id) : '',
       item_condition: 'good',
       availability_status: 'available',
+      image_url: '',
     })
+    setImageFile(null)
+    setImagePreview('')
     setShowAddItemModal(true)
+  }
+
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    // Validasi format file gambar
+    const validExtensions = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg']
+    if (!validExtensions.includes(file.type.toLowerCase())) {
+      setFormError('Format file tidak didukung. Harap pilih gambar JPG, JPEG, PNG, atau WEBP.')
+      return
+    }
+
+    // Validasi ukuran file (5MB)
+    const maxSize = 5 * 1024 * 1024
+    if (file.size > maxSize) {
+      setFormError('Ukuran file foto terlalu besar. Maksimal 5 MB.')
+      return
+    }
+
+    setFormError('')
+    setImageFile(file)
+    setImagePreview(URL.createObjectURL(file))
+  }
+
+  const handleRemoveImage = () => {
+    setImageFile(null)
+    setImagePreview('')
+    setItemFormData((prev) => ({ ...prev, image_url: '' }))
   }
 
   const handleCreateItemSubmit = async (e) => {
@@ -135,9 +171,28 @@ export default function KelolaInventarisPage() {
     setFormError('')
     setSubmitting(true)
     try {
+      let finalImageUrl = itemFormData.image_url
+
+      // Unggah foto jika ada file baru yang dipilih
+      if (imageFile) {
+        setUploadingImage(true)
+        const uploadData = new FormData()
+        uploadData.append('image', imageFile)
+        const uploadRes = await api('/inventory/upload', {
+          method: 'POST',
+          body: uploadData,
+        })
+        if (uploadRes.data?.image_url) {
+          finalImageUrl = uploadRes.data.image_url
+        }
+      }
+
       await api('/inventory/items', {
         method: 'POST',
-        body: itemFormData,
+        body: {
+          ...itemFormData,
+          image_url: finalImageUrl || null,
+        },
       })
       setShowAddItemModal(false)
       showToast(`Barang "${itemFormData.item_name}" berhasil ditambahkan!`)
@@ -146,6 +201,7 @@ export default function KelolaInventarisPage() {
       setFormError(err.message)
     } finally {
       setSubmitting(false)
+      setUploadingImage(false)
     }
   }
 
@@ -157,7 +213,10 @@ export default function KelolaInventarisPage() {
       category_id: String(item.category_id),
       item_condition: item.item_condition,
       availability_status: item.availability_status,
+      image_url: item.image_url || '',
     })
+    setImageFile(null)
+    setImagePreview(item.image_url || '')
   }
 
   const handleUpdateItemSubmit = async (e) => {
@@ -165,9 +224,28 @@ export default function KelolaInventarisPage() {
     setFormError('')
     setSubmitting(true)
     try {
+      let finalImageUrl = itemFormData.image_url
+
+      // Unggah foto jika ada file baru yang dipilih
+      if (imageFile) {
+        setUploadingImage(true)
+        const uploadData = new FormData()
+        uploadData.append('image', imageFile)
+        const uploadRes = await api('/inventory/upload', {
+          method: 'POST',
+          body: uploadData,
+        })
+        if (uploadRes.data?.image_url) {
+          finalImageUrl = uploadRes.data.image_url
+        }
+      }
+
       await api(`/inventory/items/${editItemModal.item.item_id}`, {
         method: 'PUT',
-        body: itemFormData,
+        body: {
+          ...itemFormData,
+          image_url: finalImageUrl !== undefined ? (finalImageUrl || null) : undefined,
+        },
       })
       setEditItemModal({ open: false, item: null })
       showToast(`Data barang "${itemFormData.item_name}" berhasil diperbarui!`)
@@ -176,6 +254,7 @@ export default function KelolaInventarisPage() {
       setFormError(err.message)
     } finally {
       setSubmitting(false)
+      setUploadingImage(false)
     }
   }
 
@@ -538,10 +617,29 @@ export default function KelolaInventarisPage() {
                             !item.is_active ? 'bg-neutral-50/40 opacity-75' : ''
                           }`}
                         >
-                          {/* Nama Barang */}
+                          {/* Nama Barang & Foto */}
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-dark text-[14px]">{item.item_name}</div>
-                            <div className="text-[12px] text-muted">ID: #{item.item_id}</div>
+                            <div className="flex items-center gap-3">
+                              {item.image_url ? (
+                                <img
+                                  src={item.image_url}
+                                  alt={item.item_name}
+                                  className="w-10 h-10 rounded-[8px] object-cover border border-border-subtle/70 shrink-0 bg-neutral-100"
+                                  onError={(e) => {
+                                    e.currentTarget.onerror = null
+                                    e.currentTarget.style.display = 'none'
+                                  }}
+                                />
+                              ) : (
+                                <div className="w-10 h-10 rounded-[8px] bg-surface text-muted border border-border-subtle/50 flex items-center justify-center shrink-0">
+                                  <Icon name="image" size={18} />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-bold text-dark text-[14px] truncate">{item.item_name}</div>
+                                <div className="text-[12px] text-muted">ID: #{item.item_id}</div>
+                              </div>
+                            </div>
                           </td>
 
                           {/* Kategori */}
@@ -827,6 +925,58 @@ export default function KelolaInventarisPage() {
                 </div>
               </div>
 
+              {/* Upload Foto Barang */}
+              <div>
+                <label className="text-[13px] font-semibold text-dark block mb-1">
+                  Foto Barang <span className="text-muted text-[12px] font-normal">(Opsional)</span>
+                </label>
+
+                {imagePreview ? (
+                  <div className="rounded-[10px] border border-border-subtle bg-surface p-2.5 flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={imagePreview}
+                        alt="Pratinjau Foto"
+                        className="w-14 h-14 object-cover rounded-[8px] border border-border-subtle/80 shrink-0 bg-white"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-dark truncate">
+                          {imageFile ? imageFile.name : 'Foto Barang Tersimpan'}
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          {imageFile ? `${(imageFile.size / 1024).toFixed(1)} KB` : 'Siap ditampilkan'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRemoveImage}
+                      className="px-2.5 py-1 text-[12px] font-semibold text-danger hover:bg-red-50 rounded-[6px] border border-red-200 transition cursor-pointer shrink-0 ml-2"
+                    >
+                      Hapus Foto
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center p-3.5 border-2 border-dashed border-border-subtle/80 hover:border-navy/60 rounded-[10px] bg-surface/30 hover:bg-surface/70 transition cursor-pointer text-center">
+                    <div className="w-8 h-8 rounded-full bg-navy/10 text-navy flex items-center justify-center mb-1">
+                      <Icon name="image" size={16} />
+                    </div>
+                    <span className="text-[13px] font-semibold text-dark">
+                      Unggah foto barang
+                    </span>
+                    <span className="text-[11px] text-muted">
+                      JPG, JPEG, PNG, atau WEBP (Maks. 5 MB)
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png, image/jpeg, image/jpg, image/webp"
+                      onChange={handleImageChange}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
+
               <div className="flex items-center justify-end gap-2.5 mt-3 pt-3 border-t border-border-subtle/40">
                 <button
                   type="button"
@@ -936,6 +1086,58 @@ export default function KelolaInventarisPage() {
                     <option value="unavailable">Tidak Tersedia</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Upload / Ganti Foto Barang */}
+              <div>
+                <label className="text-[13px] font-semibold text-dark block mb-1">
+                  Foto Barang <span className="text-muted text-[12px] font-normal">(Opsional)</span>
+                </label>
+
+                {imagePreview ? (
+                  <div className="rounded-[10px] border border-border-subtle bg-surface p-2.5 flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={imagePreview}
+                        alt="Pratinjau Foto"
+                        className="w-14 h-14 object-cover rounded-[8px] border border-border-subtle/80 shrink-0 bg-white"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-semibold text-dark truncate">
+                          {imageFile ? imageFile.name : 'Foto Barang Saat Ini'}
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          {imageFile ? `${(imageFile.size / 1024).toFixed(1)} KB` : 'Tersimpan di sistem'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRemoveImage}
+                      className="px-2.5 py-1 text-[12px] font-semibold text-danger hover:bg-red-50 rounded-[6px] border border-red-200 transition cursor-pointer shrink-0 ml-2"
+                    >
+                      Hapus Foto
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center p-3.5 border-2 border-dashed border-border-subtle/80 hover:border-navy/60 rounded-[10px] bg-surface/30 hover:bg-surface/70 transition cursor-pointer text-center">
+                    <div className="w-8 h-8 rounded-full bg-navy/10 text-navy flex items-center justify-center mb-1">
+                      <Icon name="image" size={16} />
+                    </div>
+                    <span className="text-[13px] font-semibold text-dark">
+                      Unggah / Ganti foto barang
+                    </span>
+                    <span className="text-[11px] text-muted">
+                      JPG, JPEG, PNG, atau WEBP (Maks. 5 MB)
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png, image/jpeg, image/jpg, image/webp"
+                      onChange={handleImageChange}
+                      className="hidden"
+                    />
+                  </label>
+                )}
               </div>
 
               {editItemModal.item?.availability_status === 'borrowed' && (
