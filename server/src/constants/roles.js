@@ -32,6 +32,9 @@ export const ACCESS = Object.freeze({
   lihatPoinSendiri: [PEMINJAM],
   aturPoinReward: [KADEP],
 
+  // Profil pengguna (semua role hanya untuk akunnya sendiri)
+  kelolaProfilSendiri: SEMUA,
+
   // Laporan & audit
   lihatLaporan: [TENDIK, KADEP],
   lihatAuditLog: [TENDIK, KADEP],

@@ -86,6 +86,20 @@ export default function AuthProvider({ children }) {
     return res
   }, [])
 
+  const updateUser = useCallback((updatedFields) => {
+    setUser((prev) => {
+      const next = prev ? { ...prev, ...updatedFields } : updatedFields
+      try {
+        if (localStorage.getItem('dev_mock_user') && next) {
+          localStorage.setItem('dev_mock_user', JSON.stringify(next))
+        }
+      } catch {
+        // localStorage tidak tersedia, abaikan
+      }
+      return next
+    })
+  }, [])
+
   const logout = useCallback(async () => {
     try {
       await api('/auth/logout', { method: 'POST' })
@@ -98,8 +112,8 @@ export default function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, checking, login, loginWithGoogle, changePassword, logout }),
-    [user, checking, login, loginWithGoogle, changePassword, logout]
+    () => ({ user, checking, login, loginWithGoogle, changePassword, updateUser, logout }),
+    [user, checking, login, loginWithGoogle, changePassword, updateUser, logout]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

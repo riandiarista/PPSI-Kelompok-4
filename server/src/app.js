@@ -11,6 +11,7 @@ import loanRoutes from "./routes/loans.js";
 import handoverRoutes from "./routes/handover.js";
 import pointsRoutes from "./routes/points.js";
 import auditLogRoutes from "./routes/auditLogs.js";
+import profileRoutes from "./routes/profile.js";
 
 const app = express();
 
@@ -71,6 +72,7 @@ app.use("/api/loans", loanRoutes);
 app.use("/api/handover", handoverRoutes);
 app.use("/api/points", pointsRoutes);
 app.use("/api/audit-logs", auditLogRoutes);
+app.use("/api/profile", profileRoutes);
 
 // 404 handler
 app.use((req, res) => {
