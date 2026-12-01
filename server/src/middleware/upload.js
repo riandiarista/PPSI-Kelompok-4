@@ -6,10 +6,14 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const uploadDir = path.join(__dirname, "..", "..", "uploads", "items");
+const avatarUploadDir = path.join(__dirname, "..", "..", "uploads", "avatars");
 
 // Pastikan direktori tujuan upload tersedia
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
+}
+if (!fs.existsSync(avatarUploadDir)) {
+  fs.mkdirSync(avatarUploadDir, { recursive: true });
 }
 
 // Konfigurasi penyimpanan disk multer
@@ -80,4 +84,56 @@ export function handleUploadSingle(fieldName = "image") {
   };
 }
 
+// Konfigurasi upload foto profil (avatar) ke server/uploads/avatars
+const avatarStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, avatarUploadDir);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || ".jpg";
+    const userId = req.user?.user_id || "user";
+    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+    cb(null, `avatar-${userId}-${uniqueSuffix}${ext}`);
+  },
+});
+
+const uploadAvatar = multer({
+  storage: avatarStorage,
+  fileFilter,
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5 MB
+  },
+});
+
+/**
+ * Middleware upload satu file foto profil dengan penanganan error JSON HTTP 400.
+ */
+export function handleUploadAvatar(fieldName = "avatar") {
+  const multerMiddleware = uploadAvatar.single(fieldName);
+
+  return (req, res, next) => {
+    multerMiddleware(req, res, (err) => {
+      if (err instanceof multer.MulterError) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          return res.status(400).json({
+            success: false,
+            message: "Ukuran file terlalu besar. Ukuran maksimal foto profil adalah 5 MB.",
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          message: `Gagal mengunggah foto profil: ${err.message}`,
+        });
+      } else if (err) {
+        return res.status(400).json({
+          success: false,
+          message: err.message || "Gagal memproses unggahan foto profil",
+        });
+      }
+      next();
+    });
+  };
+}
+
+export { avatarUploadDir };
 export default upload;

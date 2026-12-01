@@ -16,6 +16,7 @@ import AturanPoinRewardPage from './pages/AturanPoinRewardPage'
 import PlaceholderPage from './pages/PlaceholderPage'
 import HistoryReportPage from './pages/HistoryReportPage'
 import StatusNotifikasiPage from './pages/StatusNotifikasiPage'
+import ProfilSayaPage from './pages/ProfilSayaPage'
 
 export default function App() {
   return (
@@ -69,6 +70,8 @@ function AppRoutes() {
                     <HistoryReportPage isKadep />
                   ) : item.path === '/tendik/laporan' ? (
                     <HistoryReportPage />
+                  ) : item.path === '/peminjam/profil' || item.path === '/tendik/profil' || item.path === '/kadep/profil' ? (
+                    <ProfilSayaPage />
                   ) : (
                     <PlaceholderPage title={item.label} />
                   )
