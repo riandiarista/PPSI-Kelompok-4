@@ -836,7 +836,7 @@ export async function getLateLoanReport({
  *   - Hanya pengajuan berstatus 'pending' yang bisa disetujui (selain itu -> 409).
  *   - Pengajuan yang planned_end_at-nya sudah lewat tidak boleh disetujui (409, sarankan tolak).
  *   - Pengajuan yang planned_start_at-nya sudah lewat tapi belum berakhir masih boleh disetujui.
- *   - Persetujuan TIDAK mengubah items.availability_status.
+ *   - Persetujuan hanya mengunci reservasi; status fisik berubah saat serah-terima.
  *   - Jika terjadi bentrok dengan approved lain -> DB melempar 23P01 -> tangkap dan lempar 409.
  */
 export async function approveLoanRequest({ requestId, approverId, now = new Date() }) {
@@ -854,11 +854,11 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
     const { rows: loanRows } = await client.query(
       `SELECT r.request_id, r.borrower_id, r.item_id, r.purpose,
               r.planned_start_at, r.planned_end_at, r.request_status,
-              i.item_name, i.availability_status
+              i.item_name, i.availability_status, i.is_active
          FROM loan_requests r
          JOIN items i ON i.item_id = r.item_id
         WHERE r.request_id = $1
-          FOR UPDATE OF r`,
+          FOR UPDATE OF r, i`,
       [reqId]
     );
 
@@ -871,6 +871,17 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
       throw httpError(
         409,
         `Pengajuan tidak dapat diputuskan karena sudah berstatus '${loan.request_status}'`
+      );
+    }
+
+    if (!loan.is_active) {
+      throw httpError(409, "Barang sudah tidak aktif di inventaris dan tidak dapat disetujui");
+    }
+
+    if (loan.availability_status !== "available") {
+      throw httpError(
+        409,
+        `Barang tidak dapat disetujui karena status inventarisnya '${loan.availability_status}'`
       );
     }
 

@@ -185,6 +185,51 @@ describe("Persetujuan / Penolakan Peminjaman oleh Kadep", () => {
     assert.equal(auditRows[0].actor_user_id, kadepId);
   });
 
+  test("Approval menolak barang yang sudah tidak tersedia atau tidak aktif", async () => {
+    const loan = await insertLoanRequest({
+      borrowerId: peminjamId,
+      startDate: addDays(base, 40),
+      days: 2,
+    });
+
+    await db.query(
+      "UPDATE items SET availability_status = 'maintenance' WHERE item_id = $1",
+      [itemId]
+    );
+    const unavailable = await req(`/api/loans/${loan.request_id}/approve`, {
+      method: "POST",
+      token: kadepToken,
+    });
+    assert.equal(unavailable.status, 409);
+
+    await db.query(
+      "UPDATE items SET availability_status = 'available', is_active = FALSE WHERE item_id = $1",
+      [itemId]
+    );
+    const inactive = await req(`/api/loans/${loan.request_id}/approve`, {
+      method: "POST",
+      token: kadepToken,
+    });
+    assert.equal(inactive.status, 409);
+
+    await db.query(
+      "UPDATE items SET is_active = TRUE WHERE item_id = $1",
+      [itemId]
+    );
+    const approved = await req(`/api/loans/${loan.request_id}/approve`, {
+      method: "POST",
+      token: kadepToken,
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.data.request_status, "approved");
+
+    const { rows } = await db.query(
+      "SELECT availability_status FROM items WHERE item_id = $1",
+      [itemId]
+    );
+    assert.equal(rows[0].availability_status, "available");
+  });
+
   test("Hanya pengajuan berstatus 'pending' yang bisa diputuskan -> 409 jika sudah diputuskan", async () => {
     const loan = await insertLoanRequest({
       borrowerId: peminjamId,

@@ -105,7 +105,8 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", n
          r.planned_end_at,
          r.request_status,
          i.item_name,
-         i.availability_status
+         i.availability_status,
+         i.is_active
        FROM loan_requests r
        JOIN items i ON i.item_id = r.item_id
        WHERE r.request_id = $1
@@ -126,6 +127,17 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", n
       );
     }
 
+    if (!loan.is_active) {
+      throw httpError(409, "Barang sudah tidak aktif di inventaris dan tidak dapat diserahterimakan");
+    }
+
+    if (loan.availability_status !== "available") {
+      throw httpError(
+        409,
+        `Barang tidak dapat diserahterimakan karena status inventarisnya '${loan.availability_status}'`
+      );
+    }
+
     // Validasi: cek belum ada loan_transaction (idempoten guard)
     const { rows: existingTx } = await client.query(
       `SELECT loan_id FROM loan_transactions WHERE request_id = $1`,
@@ -133,6 +145,19 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", n
     );
     if (existingTx.length > 0) {
       throw httpError(409, "Serah terima untuk pengajuan ini sudah pernah dicatat");
+    }
+
+    const { rows: activeLoans } = await client.query(
+      `SELECT lt.loan_id
+         FROM loan_transactions lt
+         JOIN loan_requests lr ON lr.request_id = lt.request_id
+        WHERE lr.item_id = $1
+          AND lt.transaction_status IN ('borrowed', 'overdue')
+        LIMIT 1`,
+      [loan.item_id]
+    );
+    if (activeLoans.length > 0) {
+      throw httpError(409, "Barang masih memiliki transaksi peminjaman aktif yang belum dikembalikan");
     }
 
     // due_at = planned_end_at dari pengajuan (batas akhir sesuai jadwal persetujuan)

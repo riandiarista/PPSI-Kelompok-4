@@ -118,7 +118,7 @@ export async function getActiveLoanTransactions({ now = new Date() } = {}) {
      JOIN item_categories c ON c.category_id = i.category_id
      JOIN users tendik ON tendik.user_id = lt.handover_by
      LEFT JOIN user_gamifications ug ON ug.user_id = r.borrower_id
-     WHERE lt.transaction_status = 'borrowed'
+     WHERE lt.transaction_status IN ('borrowed', 'overdue')
      ORDER BY lt.due_at ASC, lt.loan_id ASC`,
     []
   );
@@ -126,7 +126,7 @@ export async function getActiveLoanTransactions({ now = new Date() } = {}) {
   const nowMs = now.getTime();
   return rows.map((r) => {
     const dueMs = new Date(r.due_at).getTime();
-    const isOverdue = dueMs < nowMs;
+    const isOverdue = r.transaction_status === "overdue" || dueMs < nowMs;
     const lateDaysEstimate = calculateLateDays(r.due_at, now);
     return {
       ...r,
@@ -156,7 +156,7 @@ export async function previewReturnPoints({ loanId, returnedAt, returnCondition 
        FROM loan_transactions lt
        JOIN loan_requests r ON r.request_id = lt.request_id
        LEFT JOIN user_gamifications ug ON ug.user_id = r.borrower_id
-      WHERE lt.loan_id = $1 AND lt.transaction_status = 'borrowed'`,
+      WHERE lt.loan_id = $1 AND lt.transaction_status IN ('borrowed', 'overdue')`,
     [id]
   );
 
@@ -250,7 +250,7 @@ export async function confirmReturn({
     const tx = txRows[0];
     if (!tx) throw httpError(404, "Transaksi peminjaman tidak ditemukan");
 
-    if (tx.transaction_status !== "borrowed") {
+    if (tx.transaction_status !== "borrowed" && tx.transaction_status !== "overdue") {
       throw httpError(
         409,
         `Transaksi sudah berstatus '${tx.transaction_status}', tidak dapat diproses ulang`

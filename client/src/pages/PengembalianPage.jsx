@@ -82,6 +82,7 @@ export default function PengembalianPage() {
     returnedAt: '', // ISO string (opsional, default: now)
     preview: null,  // data pratinjau poin
     previewLoading: false,
+    previewError: '',
     confirmStep: false, // true = tampilkan ringkasan sebelum submit
   })
 
@@ -124,21 +125,25 @@ export default function PengembalianPage() {
   // Fetch preview poin ketika kondisi atau waktu berubah
   const fetchPreview = useCallback(async (item, condition, returnedAt) => {
     if (!item || !condition) return
-    setReturnModal((prev) => ({ ...prev, previewLoading: true, preview: null }))
+    setReturnModal((prev) => ({ ...prev, previewLoading: true, preview: null, previewError: '' }))
     try {
       const qs = new URLSearchParams({ return_condition: condition })
       if (returnedAt) qs.set('returned_at', returnedAt)
       const res = await api(`/handover/returns/${item.loan_id}/preview?${qs.toString()}`)
-      setReturnModal((prev) => ({ ...prev, preview: res.data, previewLoading: false }))
-    } catch {
-      setReturnModal((prev) => ({ ...prev, previewLoading: false }))
+      setReturnModal((prev) => ({ ...prev, preview: res.data, previewLoading: false, previewError: '' }))
+    } catch (err) {
+      setReturnModal((prev) => ({
+        ...prev,
+        previewLoading: false,
+        previewError: err.message || 'Gagal memuat pratinjau perubahan poin',
+      }))
     }
   }, [])
 
   // Handler saat kondisi atau waktu berubah → fetch preview
   const handleConditionChange = (condition) => {
     setReturnModal((prev) => {
-      const updated = { ...prev, condition, preview: null, previewLoading: false }
+      const updated = { ...prev, condition, preview: null, previewLoading: false, previewError: '' }
       if (prev.item) {
         fetchPreview(prev.item, condition, prev.returnedAt || null)
       }
@@ -148,7 +153,7 @@ export default function PengembalianPage() {
 
   const handleReturnedAtChange = (val) => {
     setReturnModal((prev) => {
-      const updated = { ...prev, returnedAt: val, preview: null }
+      const updated = { ...prev, returnedAt: val, preview: null, previewError: '' }
       if (prev.item && prev.condition) {
         fetchPreview(prev.item, prev.condition, val || null)
       }
@@ -470,9 +475,11 @@ export default function PengembalianPage() {
               </div>
 
               {/* Pratinjau Poin */}
-              {(returnModal.previewLoading || returnModal.preview) && (
+              {(returnModal.previewLoading || returnModal.preview || returnModal.previewError) && (
                 <div className={`rounded-[12px] border p-4 text-[13px] ${
-                  returnModal.preview?.point_delta > 0
+                  returnModal.previewError
+                    ? 'border-red-200 bg-red-50'
+                    : returnModal.preview?.point_delta > 0
                     ? 'border-emerald-200 bg-emerald-50'
                     : returnModal.preview?.point_delta < 0
                     ? 'border-red-200 bg-red-50'
@@ -483,6 +490,8 @@ export default function PengembalianPage() {
                       <Icon name="refresh" size={15} className="animate-spin" />
                       <span>Menghitung perubahan poin...</span>
                     </div>
+                  ) : returnModal.previewError ? (
+                    <p role="alert" className="text-red-700">{returnModal.previewError}</p>
                   ) : returnModal.preview ? (
                     <>
                       <div className="mb-3 font-semibold text-[#14231F] flex items-center gap-2">
