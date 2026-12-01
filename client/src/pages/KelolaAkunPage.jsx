@@ -30,9 +30,12 @@ export default function KelolaAkunPage() {
   // State Modals
   const [showAddModal, setShowAddModal] = useState(false)
   const [detailUser, setDetailUser] = useState(null)
-  const [acceptModal, setAcceptModal] = useState({ open: false, user: null, loading: false })
+  const [acceptModal, setAcceptModal] = useState({ open: false, user: null, role: ROLES.PEMINJAM, loading: false })
   const [declineModal, setDeclineModal] = useState({ open: false, user: null, reason: '', loading: false })
   const [deleteModal, setDeleteModal] = useState({ open: false, user: null, loading: false })
+  const [roleModal, setRoleModal] = useState({ open: false, user: null, role: '', loading: false, error: '' })
+  const [freezeModal, setFreezeModal] = useState({ open: false, user: null, until: '', reason: '', loading: false, error: '' })
+  const [unfreezingId, setUnfreezingId] = useState(null)
 
   // State Form Tambah Akun
   const [formData, setFormData] = useState({
@@ -73,7 +76,8 @@ export default function KelolaAkunPage() {
     if (search) queryParams.set('search', search)
     if (roleFilter !== 'all') queryParams.set('role', roleFilter)
     if (providerFilter !== 'all') queryParams.set('provider', providerFilter)
-    if (activeTab !== 'all') queryParams.set('status', activeTab)
+    if (activeTab === 'frozen') queryParams.set('frozen', 'true')
+    else if (activeTab !== 'all') queryParams.set('status', activeTab)
 
     api(`/admin/users?${queryParams.toString()}`)
       .then((res) => {
@@ -158,9 +162,13 @@ export default function KelolaAkunPage() {
     try {
       await api(`/admin/users/${acceptModal.user.user_id}/accept`, {
         method: 'POST',
+        body: { role: acceptModal.role },
       })
-      showToast(`Pendaftaran ${acceptModal.user.full_name} berhasil disetujui.`, 'success')
-      setAcceptModal({ open: false, user: null, loading: false })
+      showToast(
+        `Pendaftaran ${acceptModal.user.full_name} berhasil disetujui sebagai ${ROLE_LABEL[acceptModal.role] || acceptModal.role}.`,
+        'success'
+      )
+      setAcceptModal({ open: false, user: null, role: ROLES.PEMINJAM, loading: false })
       refreshUsers()
     } catch (err) {
       showToast(err.message || 'Gagal menyetujui akun', 'danger')
@@ -231,6 +239,86 @@ export default function KelolaAkunPage() {
     }
   }
 
+  // Aksi Ubah Role akun (#47)
+  const openRoleModal = (targetUser) => {
+    const firstOther = (roles.length ? roles.map((r) => r.role_name) : Object.values(ROLES)).find(
+      (r) => r !== targetUser.role
+    )
+    setRoleModal({ open: true, user: targetUser, role: firstOther || '', loading: false, error: '' })
+  }
+
+  const handleConfirmRole = async () => {
+    if (!roleModal.user || !roleModal.role) return
+    setRoleModal((prev) => ({ ...prev, loading: true, error: '' }))
+    try {
+      const res = await api(`/admin/users/${roleModal.user.user_id}/role`, {
+        method: 'PATCH',
+        body: { role: roleModal.role },
+      })
+      showToast(res.message || 'Role akun berhasil diubah.', 'success')
+      if (detailUser?.user_id === roleModal.user.user_id) {
+        setDetailUser((prev) => ({ ...prev, role: roleModal.role }))
+      }
+      setRoleModal({ open: false, user: null, role: '', loading: false, error: '' })
+      refreshUsers()
+    } catch (err) {
+      setRoleModal((prev) => ({ ...prev, loading: false, error: err.message || 'Gagal mengubah role' }))
+    }
+  }
+
+  // Aksi Freeze / Penonaktifan Sementara (#48)
+  const openFreezeModal = (targetUser) => {
+    setFreezeModal({
+      open: true,
+      user: targetUser,
+      until: targetUser.is_frozen && targetUser.frozen_until
+        ? toLocalInput(new Date(targetUser.frozen_until))
+        : toLocalInput(addDays(new Date(), 7)),
+      reason: targetUser.is_frozen ? targetUser.frozen_reason || '' : '',
+      loading: false,
+      error: '',
+    })
+  }
+
+  const handleConfirmFreeze = async () => {
+    if (!freezeModal.user) return
+    if (!freezeModal.until) {
+      setFreezeModal((prev) => ({ ...prev, error: 'Tanggal berakhir pembekuan wajib diisi' }))
+      return
+    }
+    setFreezeModal((prev) => ({ ...prev, loading: true, error: '' }))
+    try {
+      const res = await api(`/admin/users/${freezeModal.user.user_id}/freeze`, {
+        method: 'POST',
+        body: { until: new Date(freezeModal.until).toISOString(), reason: freezeModal.reason },
+      })
+      showToast(res.message || 'Akun berhasil dibekukan.', 'success')
+      if (detailUser?.user_id === freezeModal.user.user_id) setDetailUser(null)
+      setFreezeModal({ open: false, user: null, until: '', reason: '', loading: false, error: '' })
+      refreshUsers()
+    } catch (err) {
+      setFreezeModal((prev) => ({ ...prev, loading: false, error: err.message || 'Gagal membekukan akun' }))
+    }
+  }
+
+  const handleUnfreeze = async (targetUser) => {
+    setUnfreezingId(targetUser.user_id)
+    try {
+      const res = await api(`/admin/users/${targetUser.user_id}/unfreeze`, { method: 'POST' })
+      showToast(res.message || 'Pembekuan akun dicabut.', 'success')
+      if (detailUser?.user_id === targetUser.user_id) setDetailUser(null)
+      refreshUsers()
+    } catch (err) {
+      showToast(err.message || 'Gagal mencabut pembekuan', 'danger')
+    } finally {
+      setUnfreezingId(null)
+    }
+  }
+
+  const isSelf = (u) => u.user_id === currentUser?.user_id
+  const canManage = (u) =>
+    currentUser?.role === ROLES.TENDIK && !isSelf(u) && u.registration_status === 'approved'
+
   // Format tanggal ramah pengguna (WIB)
   const formatDate = (dateStr) => {
     if (!dateStr) return '-'
@@ -289,6 +377,7 @@ export default function KelolaAkunPage() {
           { key: 'pending', label: 'Menunggu Persetujuan', count: stats.pending, highlight: stats.pending > 0 },
           { key: 'approved', label: 'Disetujui', count: stats.approved },
           { key: 'rejected', label: 'Ditolak', count: stats.rejected },
+          { key: 'frozen', label: 'Dibekukan', count: stats.frozen || 0 },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -475,6 +564,17 @@ export default function KelolaAkunPage() {
                         >
                           {ROLE_LABEL[u.role] || u.role}
                         </span>
+                        {canManage(u) && (
+                          <button
+                            type="button"
+                            onClick={() => openRoleModal(u)}
+                            className="ml-1.5 inline-flex items-center justify-center w-7 h-7 rounded-md text-muted hover:text-navy hover:bg-navy/5 align-middle transition cursor-pointer"
+                            title={`Ubah role ${u.full_name}`}
+                            aria-label={`Ubah role ${u.full_name}`}
+                          >
+                            <Icon name="edit" size={14} />
+                          </button>
+                        )}
                       </td>
 
                       {/* Kolom Sumber Auth */}
@@ -520,6 +620,14 @@ export default function KelolaAkunPage() {
                       <td className="px-5 py-4">
                         {isPending ? (
                           <span className="text-[13px] text-muted italic">-</span>
+                        ) : u.is_frozen ? (
+                          <div className="flex flex-col items-start gap-0.5">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                              <Icon name="clock" size={12} />
+                              Dibekukan
+                            </span>
+                            <span className="text-[11px] text-muted">s/d {formatDate(u.frozen_until)}</span>
+                          </div>
                         ) : (
                           <button
                             type="button"
@@ -553,7 +661,9 @@ export default function KelolaAkunPage() {
                             <>
                               <button
                                 type="button"
-                                onClick={() => setAcceptModal({ open: true, user: u, loading: false })}
+                                onClick={() =>
+                                  setAcceptModal({ open: true, user: u, role: ROLES.PEMINJAM, loading: false })
+                                }
                                 className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#14532D] hover:bg-[#166534] text-white px-3 py-1.5 text-[13px] font-bold transition shadow-2xs cursor-pointer"
                               >
                                 <Icon name="check" size={14} />
@@ -771,7 +881,7 @@ export default function KelolaAkunPage() {
             <div className="flex flex-col gap-1">
               <h3 className="text-[18px] font-bold text-dark">Setujui Pendaftaran Akun?</h3>
               <p className="text-[14px] text-muted">
-                Pengguna berikut akan diberikan izin akses ke sistem sebagai <strong>Peminjam</strong> dan dapat langsung login menggunakan akun Google-nya:
+                Pengguna berikut akan diberikan izin akses ke sistem dan dapat langsung login menggunakan akun Google-nya:
               </p>
             </div>
 
@@ -784,16 +894,27 @@ export default function KelolaAkunPage() {
                 <span className="text-muted">Email Google:</span>
                 <span className="font-semibold text-dark">{acceptModal.user.email}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted">Role Diberikan:</span>
-                <span className="font-bold text-emerald-700">Peminjam</span>
-              </div>
+            </div>
+
+            <div>
+              <label htmlFor="accept-role" className="text-[13px] font-semibold text-dark block mb-1">
+                Role Akun <span className="text-danger">*</span>
+              </label>
+              <RoleSelect
+                id="accept-role"
+                roles={roles}
+                value={acceptModal.role}
+                onChange={(role) => setAcceptModal((prev) => ({ ...prev, role }))}
+              />
+              <p className="text-[12px] text-muted mt-1">
+                Pendaftar Google umumnya mahasiswa (Peminjam). Ubah hanya jika akun ini milik staf.
+              </p>
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setAcceptModal({ open: false, user: null, loading: false })}
+                onClick={() => setAcceptModal({ open: false, user: null, role: ROLES.PEMINJAM, loading: false })}
                 disabled={acceptModal.loading}
                 className="px-4 py-2 text-[14px] font-semibold text-muted hover:text-dark cursor-pointer"
               >
@@ -913,9 +1034,81 @@ export default function KelolaAkunPage() {
               </div>
               <div className="p-3 bg-surface rounded-[10px]">
                 <span className="text-muted block text-[11px] font-semibold uppercase">Status Keaktifan</span>
-                <span className="font-bold text-dark">{detailUser.is_active ? 'Aktif' : 'Nonaktif'}</span>
+                <span className={`font-bold ${detailUser.is_frozen ? 'text-sky-800' : 'text-dark'}`}>
+                  {detailUser.is_frozen ? 'Dibekukan' : detailUser.is_active ? 'Aktif' : 'Nonaktif'}
+                </span>
               </div>
             </div>
+
+            {detailUser.is_frozen && (
+              <div className="p-3.5 rounded-[10px] border border-sky-200 bg-sky-50 text-[13px] text-sky-900 space-y-1.5">
+                <div className="flex items-center gap-2 font-bold">
+                  <Icon name="clock" size={15} />
+                  Akun dibekukan sementara
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-sky-800/80">Berakhir:</span>
+                  <span className="font-semibold">{formatDate(detailUser.frozen_until)}</span>
+                </div>
+                {detailUser.frozen_by_name && (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-sky-800/80">Dibekukan oleh:</span>
+                    <span className="font-semibold">{detailUser.frozen_by_name}</span>
+                  </div>
+                )}
+                {detailUser.frozen_reason && (
+                  <div className="pt-1.5 border-t border-sky-200">
+                    <span className="text-sky-800/80 block mb-0.5">Alasan:</span>
+                    <p className="font-medium">{detailUser.frozen_reason}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {canManage(detailUser) && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => openRoleModal(detailUser)}
+                  className="flex-1 min-w-[140px] h-[38px] inline-flex items-center justify-center gap-2 rounded-[10px] border border-border-subtle/80 text-[13px] font-semibold text-dark hover:bg-surface transition cursor-pointer"
+                >
+                  <Icon name="edit" size={15} />
+                  Ubah Role
+                </button>
+                {detailUser.is_frozen ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openFreezeModal(detailUser)}
+                      className="flex-1 min-w-[140px] h-[38px] inline-flex items-center justify-center gap-2 rounded-[10px] border border-sky-200 bg-sky-50 text-[13px] font-semibold text-sky-800 hover:bg-sky-100 transition cursor-pointer"
+                    >
+                      <Icon name="calendar" size={15} />
+                      Ubah Masa Beku
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUnfreeze(detailUser)}
+                      disabled={unfreezingId === detailUser.user_id}
+                      className="flex-1 min-w-[140px] h-[38px] inline-flex items-center justify-center gap-2 rounded-[10px] bg-[#14532D] hover:bg-[#166534] text-[13px] font-bold text-white transition cursor-pointer disabled:opacity-75"
+                    >
+                      <Icon name="refresh" size={15} className={unfreezingId === detailUser.user_id ? 'animate-spin' : ''} />
+                      {unfreezingId === detailUser.user_id ? 'Memproses...' : 'Cabut Pembekuan'}
+                    </button>
+                  </>
+                ) : (
+                  detailUser.is_active && (
+                    <button
+                      type="button"
+                      onClick={() => openFreezeModal(detailUser)}
+                      className="flex-1 min-w-[140px] h-[38px] inline-flex items-center justify-center gap-2 rounded-[10px] border border-sky-200 bg-sky-50 text-[13px] font-semibold text-sky-800 hover:bg-sky-100 transition cursor-pointer"
+                    >
+                      <Icon name="clock" size={15} />
+                      Bekukan Sementara
+                    </button>
+                  )
+                )}
+              </div>
+            )}
 
             <div className="space-y-2 text-[13px] p-3.5 bg-surface/70 rounded-[10px] border border-border-subtle/40">
               <div className="flex justify-between">
@@ -1075,8 +1268,225 @@ export default function KelolaAkunPage() {
           </div>
         </div>
       )}
+
+      {/* MODAL 6: Ubah Role Akun (#47) */}
+      {roleModal.open && roleModal.user && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-[16px] max-w-[460px] w-full p-6 shadow-xl flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-[18px] font-bold text-dark">Ubah Role Akun</h3>
+                <p className="text-[13px] text-muted mt-0.5">
+                  {roleModal.user.full_name} · {roleModal.user.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRoleModal({ open: false, user: null, role: '', loading: false, error: '' })}
+                disabled={roleModal.loading}
+                className="text-muted hover:text-dark p-1 rounded-md cursor-pointer"
+                aria-label="Tutup"
+              >
+                <Icon name="x" size={20} />
+              </button>
+            </div>
+
+            {roleModal.error && (
+              <div className="rounded-[10px] border border-danger/30 bg-red-50 p-3 text-[13px] text-danger">
+                {roleModal.error}
+              </div>
+            )}
+
+            <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+              <div>
+                <span className="text-[12px] font-semibold text-muted block mb-1">Role saat ini</span>
+                <div className="h-[42px] px-3.5 flex items-center rounded-[10px] bg-surface text-[14px] font-semibold text-dark">
+                  {ROLE_LABEL[roleModal.user.role] || roleModal.user.role}
+                </div>
+              </div>
+              <span className="h-[42px] flex items-center text-muted" aria-hidden="true">→</span>
+              <div>
+                <label htmlFor="new-role" className="text-[12px] font-semibold text-muted block mb-1">
+                  Role baru
+                </label>
+                <RoleSelect
+                  id="new-role"
+                  roles={roles}
+                  value={roleModal.role}
+                  exclude={roleModal.user.role}
+                  onChange={(role) => setRoleModal((prev) => ({ ...prev, role }))}
+                />
+              </div>
+            </div>
+
+            <div className="p-3 bg-amber-50 rounded-[10px] border border-amber-200 text-[12px] text-amber-900 leading-[18px]">
+              Hak akses berubah seketika, termasuk pada sesi login yang sedang berjalan. Peminjam yang masih
+              memiliki pengajuan atau peminjaman berjalan tidak dapat diubah role-nya.
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setRoleModal({ open: false, user: null, role: '', loading: false, error: '' })}
+                disabled={roleModal.loading}
+                className="px-4 py-2 text-[14px] font-semibold text-muted hover:text-dark cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRole}
+                disabled={roleModal.loading || !roleModal.role}
+                className="px-5 py-2.5 bg-navy hover:bg-navy/90 text-white font-bold text-[14px] rounded-[10px] transition shadow-xs cursor-pointer disabled:opacity-75"
+              >
+                {roleModal.loading ? 'Menyimpan...' : 'Simpan Role'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 7: Bekukan Akun Sementara (#48) */}
+      {freezeModal.open && freezeModal.user && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-[16px] max-w-[480px] w-full p-6 shadow-xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                <Icon name="clock" size={24} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-[18px] font-bold text-dark">
+                  {freezeModal.user.is_frozen ? 'Ubah Masa Pembekuan' : 'Bekukan Akun Sementara'}
+                </h3>
+                <p className="text-[13px] text-muted mt-0.5">
+                  {freezeModal.user.full_name} · {freezeModal.user.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFreezeModal({ open: false, user: null, until: '', reason: '', loading: false, error: '' })}
+                disabled={freezeModal.loading}
+                className="text-muted hover:text-dark p-1 rounded-md cursor-pointer"
+                aria-label="Tutup"
+              >
+                <Icon name="x" size={20} />
+              </button>
+            </div>
+
+            <p className="text-[13px] text-muted leading-[19px]">
+              Selama dibekukan, pengguna tidak dapat login dan sesi yang sedang berjalan langsung terputus. Akun aktif
+              kembali secara otomatis setelah tanggal berakhir, tanpa perlu diaktifkan manual.
+            </p>
+
+            {freezeModal.error && (
+              <div className="rounded-[10px] border border-danger/30 bg-red-50 p-3 text-[13px] text-danger">
+                {freezeModal.error}
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="freeze-until" className="text-[13px] font-semibold text-dark block mb-1">
+                Dibekukan sampai <span className="text-danger">*</span>
+              </label>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {[1, 3, 7, 14, 30].map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() =>
+                      setFreezeModal((prev) => ({ ...prev, until: toLocalInput(addDays(new Date(), days)) }))
+                    }
+                    className="px-2.5 py-1 rounded-md border border-border-subtle/80 text-[12px] font-semibold text-dark hover:bg-surface transition cursor-pointer"
+                  >
+                    {days} hari
+                  </button>
+                ))}
+              </div>
+              <input
+                id="freeze-until"
+                type="datetime-local"
+                value={freezeModal.until}
+                min={toLocalInput(new Date())}
+                onChange={(e) => setFreezeModal((prev) => ({ ...prev, until: e.target.value }))}
+                className="w-full h-[42px] px-3.5 border border-border-subtle/80 rounded-[10px] text-[14px] text-dark outline-none focus:border-navy focus:ring-1 focus:ring-navy transition"
+              />
+              <p className="text-[12px] text-muted mt-1">Maksimal 365 hari. Untuk penonaktifan permanen, gunakan status Nonaktif.</p>
+            </div>
+
+            <div>
+              <label htmlFor="freeze-reason" className="text-[13px] font-semibold text-dark block mb-1">
+                Alasan <span className="text-danger">*</span>
+              </label>
+              <textarea
+                id="freeze-reason"
+                rows={3}
+                value={freezeModal.reason}
+                onChange={(e) => setFreezeModal((prev) => ({ ...prev, reason: e.target.value }))}
+                placeholder="Contoh: Terlambat mengembalikan barang berulang kali"
+                className="w-full p-3 border border-border-subtle/80 rounded-[10px] text-[13px] text-dark outline-none focus:border-navy transition resize-none"
+              />
+              <p className="text-[12px] text-muted mt-1">Alasan ditampilkan kepada pengguna saat mencoba login.</p>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-border-subtle/40">
+              <button
+                type="button"
+                onClick={() => setFreezeModal({ open: false, user: null, until: '', reason: '', loading: false, error: '' })}
+                disabled={freezeModal.loading}
+                className="px-4 py-2 text-[14px] font-semibold text-muted hover:text-dark cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmFreeze}
+                disabled={freezeModal.loading}
+                className="px-5 py-2.5 bg-sky-700 hover:bg-sky-800 text-white font-bold text-[14px] rounded-[10px] transition shadow-xs cursor-pointer disabled:opacity-75"
+              >
+                {freezeModal.loading
+                  ? 'Menyimpan...'
+                  : freezeModal.user.is_frozen
+                  ? 'Simpan Perubahan'
+                  : 'Bekukan Akun'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
+}
+
+function RoleSelect({ id, roles, value, onChange, exclude }) {
+  const names = roles.length > 0 ? roles.map((r) => r.role_name) : Object.values(ROLES)
+  return (
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full h-[42px] px-3.5 border border-border-subtle/80 rounded-[10px] text-[14px] text-dark outline-none focus:border-navy focus:ring-1 focus:ring-navy transition cursor-pointer bg-white"
+    >
+      {names
+        .filter((name) => name !== exclude)
+        .map((name) => (
+          <option key={name} value={name}>
+            {ROLE_LABEL[name] || name}
+          </option>
+        ))}
+    </select>
+  )
+}
+
+function addDays(date, days) {
+  const d = new Date(date)
+  d.setDate(d.getDate() + days)
+  return d
+}
+
+// Format Date ke nilai input datetime-local (waktu lokal browser)
+function toLocalInput(date) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 function GoogleSmallIcon() {

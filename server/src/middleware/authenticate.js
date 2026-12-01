@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import db from "../config/db.js";
 import { JWT_SECRET } from "../config/jwt.js";
+import { IS_FROZEN_SQL, frozenMessage } from "../services/accountFreeze.js";
 
 /**
  * Memastikan request membawa token JWT yang valid
@@ -35,7 +36,8 @@ export async function authenticate(req, res, next) {
 
   const { rows } = await db.query(
     `SELECT u.user_id, u.full_name, u.email, u.is_active, u.registration_status,
-            u.auth_provider, u.avatar_url, u.must_change_password, r.role_name AS role
+            u.auth_provider, u.avatar_url, u.must_change_password, r.role_name AS role,
+            u.frozen_until, u.frozen_reason, ${IS_FROZEN_SQL} AS is_frozen
        FROM users u
        JOIN roles r ON r.role_id = u.role_id
       WHERE u.user_id = $1`,
@@ -57,6 +59,15 @@ export async function authenticate(req, res, next) {
         user.registration_status === "pending"
           ? "Pendaftaran Anda sedang menunggu persetujuan administrator."
           : "Pendaftaran Anda ditolak. Anda tidak dapat mengakses aplikasi.",
+    });
+  }
+
+  // Freeze sementara (#48): token lama ikut tidak berlaku selama masa pembekuan
+  if (user.is_frozen) {
+    return res.status(403).json({
+      success: false,
+      message: frozenMessage(user),
+      data: { account_status: "frozen", frozen_until: user.frozen_until },
     });
   }
 

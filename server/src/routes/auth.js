@@ -9,6 +9,7 @@ import db from "../config/db.js";
 import { JWT_SECRET, JWT_EXPIRES_IN } from "../config/jwt.js";
 import { authenticate } from "../middleware/authenticate.js";
 import { ROLES } from "../constants/roles.js";
+import { IS_FROZEN_SQL, frozenMessage } from "../services/accountFreeze.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, "..", "..", ".env") });
@@ -102,7 +103,8 @@ router.post("/login", async (req, res) => {
   const { rows } = await db.query(
     `SELECT u.user_id, u.full_name, u.email, u.password_hash, u.is_active,
             u.registration_status, u.auth_provider, u.avatar_url, u.must_change_password,
-            u.rejection_reason, r.role_name AS role
+            u.rejection_reason, r.role_name AS role,
+            u.frozen_until, u.frozen_reason, ${IS_FROZEN_SQL} AS is_frozen
        FROM users u
        JOIN roles r ON r.role_id = u.role_id
       WHERE LOWER(u.email) = $1`,
@@ -145,6 +147,14 @@ router.post("/login", async (req, res) => {
     return res.status(403).json({
       success: false,
       message: "Akun Anda sudah dinonaktifkan. Hubungi admin.",
+    });
+  }
+
+  if (user.is_frozen) {
+    return res.status(403).json({
+      success: false,
+      message: frozenMessage(user),
+      data: { account_status: "frozen", frozen_until: user.frozen_until },
     });
   }
 
@@ -201,7 +211,8 @@ router.post("/google", async (req, res) => {
   // 1. Periksa apakah sudah ada akun dengan Google User ID (sub) ini
   const { rows: existingGoogle } = await db.query(
     `SELECT u.user_id, u.full_name, u.email, u.is_active, u.registration_status,
-            u.auth_provider, u.avatar_url, u.rejection_reason, r.role_name AS role
+            u.auth_provider, u.avatar_url, u.rejection_reason, r.role_name AS role,
+            u.frozen_until, u.frozen_reason, ${IS_FROZEN_SQL} AS is_frozen
        FROM users u
        JOIN roles r ON r.role_id = u.role_id
       WHERE u.google_id = $1`,
@@ -243,6 +254,15 @@ router.post("/google", async (req, res) => {
       return res.status(403).json({
         success: false,
         message: "Akun Anda sudah dinonaktifkan. Hubungi admin.",
+      });
+    }
+
+    // Status: Dibekukan sementara (#48)
+    if (user.is_frozen) {
+      return res.status(403).json({
+        success: false,
+        message: frozenMessage(user),
+        data: { account_status: "frozen", frozen_until: user.frozen_until },
       });
     }
 

@@ -3,9 +3,48 @@ import bcrypt from "bcryptjs";
 import db from "../config/db.js";
 import { authenticate } from "../middleware/authenticate.js";
 import { authorize } from "../middleware/authorize.js";
-import { ACCESS } from "../constants/roles.js";
+import { ACCESS, ROLES } from "../constants/roles.js";
+import { IS_FROZEN_SQL, parseFreezeInput } from "../services/accountFreeze.js";
 
 const router = Router();
+
+async function findRole(roleName) {
+  const { rows } = await db.query(
+    "SELECT role_id, role_name FROM roles WHERE role_name = $1",
+    [roleName]
+  );
+  return rows[0] || null;
+}
+
+// Peminjaman yang masih berjalan (belum selesai) milik seorang peminjam
+async function hasActiveLoans(userId) {
+  const { rows } = await db.query(
+    `SELECT 1
+       FROM loan_requests lr
+       LEFT JOIN loan_transactions lt ON lt.request_id = lr.request_id
+      WHERE lr.borrower_id = $1
+        AND (
+          lr.request_status IN ('pending', 'approved')
+          OR lt.transaction_status IN ('borrowed', 'overdue')
+        )
+      LIMIT 1`,
+    [userId]
+  );
+  return rows.length > 0;
+}
+
+function parseUserId(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ success: false, message: "ID pengguna tidak valid" });
+    return null;
+  }
+  if (id === req.user.user_id) {
+    res.status(400).json({ success: false, message: "Anda tidak dapat melakukan aksi ini pada akun Anda sendiri" });
+    return null;
+  }
+  return id;
+}
 
 // Semua endpoint admin pengguna hanya dapat diakses oleh role Tendik (kelolaAkun)
 router.use(authenticate, authorize(...ACCESS.kelolaAkun));
@@ -57,6 +96,10 @@ router.get("/users", async (req, res) => {
       conditions.push(`u.is_active = $${params.length}`);
     }
 
+    if (req.query.frozen === "true") {
+      conditions.push(IS_FROZEN_SQL);
+    }
+
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
     const query = `
@@ -81,11 +124,18 @@ router.get("/users", async (req, res) => {
         u.rejected_at,
         u.rejected_by,
         rej.full_name AS rejected_by_name,
-        u.rejection_reason
+        u.rejection_reason,
+        u.frozen_at,
+        u.frozen_until,
+        u.frozen_reason,
+        u.frozen_by,
+        frz.full_name AS frozen_by_name,
+        ${IS_FROZEN_SQL} AS is_frozen
       FROM users u
       JOIN roles r ON r.role_id = u.role_id
       LEFT JOIN users appr ON appr.user_id = u.approved_by
       LEFT JOIN users rej ON rej.user_id = u.rejected_by
+      LEFT JOIN users frz ON frz.user_id = u.frozen_by
       ${whereClause}
       ORDER BY
         CASE WHEN u.registration_status = 'pending' THEN 0 ELSE 1 END,
@@ -100,7 +150,8 @@ router.get("/users", async (req, res) => {
         COUNT(*) AS total,
         COUNT(*) FILTER (WHERE registration_status = 'pending') AS pending,
         COUNT(*) FILTER (WHERE registration_status = 'approved') AS approved,
-        COUNT(*) FILTER (WHERE registration_status = 'rejected') AS rejected
+        COUNT(*) FILTER (WHERE registration_status = 'rejected') AS rejected,
+        COUNT(*) FILTER (WHERE frozen_until IS NOT NULL AND frozen_until > NOW()) AS frozen
       FROM users
       WHERE deleted_at IS NULL
     `);
@@ -113,6 +164,7 @@ router.get("/users", async (req, res) => {
         pending: Number(statsRows[0]?.pending || 0),
         approved: Number(statsRows[0]?.approved || 0),
         rejected: Number(statsRows[0]?.rejected || 0),
+        frozen: Number(statsRows[0]?.frozen || 0),
       },
     });
   } catch (err) {
@@ -150,11 +202,18 @@ router.get("/users/:id", async (req, res) => {
         u.rejected_at,
         u.rejected_by,
         rej.full_name AS rejected_by_name,
-        u.rejection_reason
+        u.rejection_reason,
+        u.frozen_at,
+        u.frozen_until,
+        u.frozen_reason,
+        u.frozen_by,
+        frz.full_name AS frozen_by_name,
+        ${IS_FROZEN_SQL} AS is_frozen
       FROM users u
       JOIN roles r ON r.role_id = u.role_id
       LEFT JOIN users appr ON appr.user_id = u.approved_by
       LEFT JOIN users rej ON rej.user_id = u.rejected_by
+      LEFT JOIN users frz ON frz.user_id = u.frozen_by
       WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
       [id]
     );
@@ -325,9 +384,21 @@ const handleApprove = async (req, res) => {
       });
     }
 
+    // Tendik dapat menetapkan role akun baru saat menyetujui (#47).
+    // Tanpa input role, akun tetap menjadi Peminjam seperti alur pendaftaran mandiri.
+    const requestedRole = String(req.body?.role || "").trim() || targetUser.role || ROLES.PEMINJAM;
+    const role = await findRole(requestedRole);
+    if (!role) {
+      return res.status(400).json({
+        success: false,
+        message: `Role "${requestedRole}" tidak terdaftar di sistem`,
+      });
+    }
+
     const { rows: updatedRows } = await db.query(
       `UPDATE users
           SET registration_status = 'approved',
+              role_id = $3,
               approved_at = NOW(),
               approved_by = $1,
               rejected_at = NULL,
@@ -336,14 +407,17 @@ const handleApprove = async (req, res) => {
               updated_at = NOW()
         WHERE user_id = $2
         RETURNING *`,
-      [req.user.user_id, id]
+      [req.user.user_id, id, role.role_id]
     );
+    updatedRows[0].role = role.role_name;
 
-    // Pastikan gamifikasi sudah terinisialisasi
-    await db.query(
-      "INSERT INTO user_gamifications (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
-      [id]
-    );
+    // Gamifikasi hanya untuk Peminjam
+    if (role.role_name === ROLES.PEMINJAM) {
+      await db.query(
+        "INSERT INTO user_gamifications (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
+        [id]
+      );
+    }
 
     // Catat ke audit log
     await db.query(
@@ -355,13 +429,14 @@ const handleApprove = async (req, res) => {
         JSON.stringify({
           user_email: targetUser.email,
           approved_by_email: req.user.email,
+          role: role.role_name,
         }),
       ]
     );
 
     res.json({
       success: true,
-      message: `Pendaftaran ${targetUser.full_name} berhasil disetujui. Pengguna kini dapat mengakses aplikasi.`,
+      message: `Pendaftaran ${targetUser.full_name} berhasil disetujui sebagai ${role.role_name}. Pengguna kini dapat mengakses aplikasi.`,
       data: updatedRows[0],
     });
   } catch (err) {
@@ -495,6 +570,257 @@ router.patch("/users/:id/status", async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ success: false, message: "Gagal mengubah status akun: " + err.message });
+  }
+});
+
+// PATCH /api/admin/users/:id/role -> Mengubah role akun oleh Tendik (#47)
+router.patch("/users/:id/role", async (req, res) => {
+  try {
+    const id = parseUserId(req, res);
+    if (id === null) return;
+
+    const roleName = String(req.body?.role || "").trim();
+    if (!roleName) {
+      return res.status(400).json({ success: false, message: "Role baru wajib dipilih" });
+    }
+
+    const newRole = await findRole(roleName);
+    if (!newRole) {
+      return res.status(400).json({ success: false, message: `Role "${roleName}" tidak terdaftar di sistem` });
+    }
+
+    const { rows: userRows } = await db.query(
+      `SELECT u.user_id, u.full_name, u.email, u.is_active, u.registration_status, r.role_name AS role
+         FROM users u
+         JOIN roles r ON r.role_id = u.role_id
+        WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
+      [id]
+    );
+    if (userRows.length === 0) {
+      return res.status(404).json({ success: false, message: "Pengguna tidak ditemukan" });
+    }
+    const target = userRows[0];
+
+    if (target.registration_status !== "approved") {
+      return res.status(400).json({
+        success: false,
+        message:
+          target.registration_status === "pending"
+            ? "Akun ini masih menunggu persetujuan. Tentukan role-nya saat menyetujui pendaftaran."
+            : "Role akun yang pendaftarannya ditolak tidak dapat diubah",
+      });
+    }
+
+    if (target.role === newRole.role_name) {
+      return res.status(400).json({ success: false, message: `Akun ini sudah memiliki role ${newRole.role_name}` });
+    }
+
+    // Peminjam dengan peminjaman berjalan tidak boleh berganti role agar transaksinya tetap utuh
+    if (target.role === ROLES.PEMINJAM && (await hasActiveLoans(id))) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Role tidak dapat diubah karena pengguna masih memiliki pengajuan atau peminjaman yang belum selesai",
+      });
+    }
+
+    // Jangan sampai tidak ada Kadep aktif yang bisa memproses persetujuan peminjaman
+    if (target.role === ROLES.KADEP) {
+      const { rows: kadepRows } = await db.query(
+        `SELECT COUNT(*)::int AS total
+           FROM users u
+           JOIN roles r ON r.role_id = u.role_id
+          WHERE r.role_name = $1
+            AND u.user_id <> $2
+            AND u.is_active = TRUE
+            AND u.deleted_at IS NULL
+            AND u.registration_status = 'approved'`,
+        [ROLES.KADEP, id]
+      );
+      if (kadepRows[0].total === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Role tidak dapat diubah karena ini satu-satunya akun Kadep aktif. Tetapkan Kadep lain terlebih dahulu.",
+        });
+      }
+    }
+
+    const { rows: updatedRows } = await db.query(
+      `UPDATE users SET role_id = $1, updated_at = NOW()
+        WHERE user_id = $2
+        RETURNING user_id, full_name, email, role_id, is_active, registration_status`,
+      [newRole.role_id, id]
+    );
+    const updated = { ...updatedRows[0], role: newRole.role_name };
+
+    if (newRole.role_name === ROLES.PEMINJAM) {
+      await db.query(
+        "INSERT INTO user_gamifications (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
+        [id]
+      );
+    }
+
+    await db.query(
+      `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
+       VALUES ($1, 'change_user_role', 'user', $2, $3)`,
+      [
+        req.user.user_id,
+        id,
+        JSON.stringify({
+          user_email: target.email,
+          from_role: target.role,
+          to_role: newRole.role_name,
+          changed_by: req.user.full_name,
+        }),
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: `Role ${target.full_name} berhasil diubah dari ${target.role} menjadi ${newRole.role_name}`,
+      data: updated,
+    });
+  } catch (err) {
+    console.error("Gagal mengubah role pengguna:", err);
+    res.status(500).json({ success: false, message: "Gagal mengubah role: " + err.message });
+  }
+});
+
+// POST /api/admin/users/:id/freeze -> Bekukan akun sementara sampai tanggal tertentu (#48)
+// Body: { until: ISO datetime, reason: string }
+router.post("/users/:id/freeze", async (req, res) => {
+  try {
+    const id = parseUserId(req, res);
+    if (id === null) return;
+
+    const input = parseFreezeInput(req.body);
+    if (input.error) {
+      return res.status(400).json({ success: false, message: input.error });
+    }
+
+    const { rows: userRows } = await db.query(
+      `SELECT u.user_id, u.full_name, u.email, u.is_active, u.registration_status, r.role_name AS role,
+              ${IS_FROZEN_SQL} AS is_frozen
+         FROM users u
+         JOIN roles r ON r.role_id = u.role_id
+        WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
+      [id]
+    );
+    if (userRows.length === 0) {
+      return res.status(404).json({ success: false, message: "Pengguna tidak ditemukan" });
+    }
+    const target = userRows[0];
+
+    if (target.registration_status !== "approved") {
+      return res.status(400).json({
+        success: false,
+        message: "Hanya akun yang sudah disetujui yang dapat dibekukan",
+      });
+    }
+    if (!target.is_active) {
+      return res.status(400).json({
+        success: false,
+        message: "Akun ini sudah nonaktif. Pembekuan hanya berlaku untuk akun aktif.",
+      });
+    }
+
+    const { rows: updatedRows } = await db.query(
+      `UPDATE users
+          SET frozen_at = NOW(),
+              frozen_until = $1,
+              frozen_reason = $2,
+              frozen_by = $3,
+              updated_at = NOW()
+        WHERE user_id = $4
+        RETURNING user_id, full_name, email, frozen_at, frozen_until, frozen_reason, frozen_by`,
+      [input.until, input.reason, req.user.user_id, id]
+    );
+
+    await db.query(
+      `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
+       VALUES ($1, 'freeze_user', 'user', $2, $3)`,
+      [
+        req.user.user_id,
+        id,
+        JSON.stringify({
+          user_email: target.email,
+          role: target.role,
+          frozen_until: input.until.toISOString(),
+          reason: input.reason,
+          extended: target.is_frozen,
+          frozen_by: req.user.full_name,
+        }),
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: target.is_frozen
+        ? `Masa pembekuan akun ${target.full_name} berhasil diperbarui`
+        : `Akun ${target.full_name} berhasil dibekukan sementara`,
+      data: { ...updatedRows[0], is_frozen: true },
+    });
+  } catch (err) {
+    console.error("Gagal membekukan akun:", err);
+    res.status(500).json({ success: false, message: "Gagal membekukan akun: " + err.message });
+  }
+});
+
+// POST /api/admin/users/:id/unfreeze -> Cabut pembekuan sebelum masanya berakhir (#48)
+router.post("/users/:id/unfreeze", async (req, res) => {
+  try {
+    const id = parseUserId(req, res);
+    if (id === null) return;
+
+    const { rows: userRows } = await db.query(
+      `SELECT u.user_id, u.full_name, u.email, u.frozen_until, ${IS_FROZEN_SQL} AS is_frozen
+         FROM users u
+        WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
+      [id]
+    );
+    if (userRows.length === 0) {
+      return res.status(404).json({ success: false, message: "Pengguna tidak ditemukan" });
+    }
+    const target = userRows[0];
+
+    if (!target.is_frozen) {
+      return res.status(400).json({ success: false, message: "Akun ini sedang tidak dibekukan" });
+    }
+
+    const { rows: updatedRows } = await db.query(
+      `UPDATE users
+          SET frozen_at = NULL,
+              frozen_until = NULL,
+              frozen_reason = NULL,
+              frozen_by = NULL,
+              updated_at = NOW()
+        WHERE user_id = $1
+        RETURNING user_id, full_name, email, is_active`,
+      [id]
+    );
+
+    await db.query(
+      `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
+       VALUES ($1, 'unfreeze_user', 'user', $2, $3)`,
+      [
+        req.user.user_id,
+        id,
+        JSON.stringify({
+          user_email: target.email,
+          previous_frozen_until: target.frozen_until,
+          unfrozen_by: req.user.full_name,
+        }),
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: `Pembekuan akun ${target.full_name} telah dicabut. Pengguna dapat login kembali.`,
+      data: { ...updatedRows[0], is_frozen: false },
+    });
+  } catch (err) {
+    console.error("Gagal mencabut pembekuan akun:", err);
+    res.status(500).json({ success: false, message: "Gagal mencabut pembekuan: " + err.message });
   }
 });
 
