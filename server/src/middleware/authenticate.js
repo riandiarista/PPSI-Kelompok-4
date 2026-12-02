@@ -35,7 +35,7 @@ export async function authenticate(req, res, next) {
   }
 
   const { rows } = await db.query(
-    `SELECT u.user_id, u.full_name, u.email, u.is_active, u.registration_status,
+    `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, u.is_active, u.registration_status,
             u.auth_provider, u.avatar_url, u.must_change_password, r.role_name AS role,
             u.frozen_until, u.frozen_reason, ${IS_FROZEN_SQL} AS is_frozen
        FROM users u
@@ -76,6 +76,8 @@ export async function authenticate(req, res, next) {
     role: user.role,
     full_name: user.full_name,
     email: user.email,
+    nim: user.nim || null,
+    jurusan: user.jurusan || null,
     registration_status: user.registration_status,
     auth_provider: user.auth_provider,
     avatar_url: user.avatar_url,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import croppedIcon from '../assets/cropped-icon.png'
 import { useAuth } from '../auth/authContext'
 import Icon from '../components/Icon'
@@ -16,6 +16,19 @@ const DEMO_PASSWORD = 'password123'
 export default function LoginPage() {
   const { user, login, loginWithGoogle, changePassword } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+
+  const getDestination = useCallback(
+    (role) => {
+      const from = location.state?.from
+      const prefix = `/${String(role || '').toLowerCase()}/`
+      if (typeof from === 'string' && from.startsWith(prefix)) {
+        return from
+      }
+      return homeFor(role)
+    },
+    [location.state]
+  )
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -50,7 +63,7 @@ export default function LoginPage() {
       try {
         const result = await loginWithGoogle(response.credential)
         if (result.success) {
-          navigate(homeFor(result.user.role), { replace: true })
+          navigate(getDestination(result.user.role), { replace: true })
         } else if (result.pending) {
           setPendingModal({
             open: true,
@@ -113,7 +126,7 @@ export default function LoginPage() {
   }, [clientId, isGoogleConfigured, handleGoogleCredentialResponse])
 
   if (user && !user.must_change_password) {
-    return <Navigate to={homeFor(user.role)} replace />
+    return <Navigate to={getDestination(user.role)} replace />
   }
 
   const handleGoogleClick = () => {
@@ -171,7 +184,7 @@ export default function LoginPage() {
       if (loggedIn.must_change_password) {
         setChangePasswordModal(true)
       } else {
-        navigate(homeFor(loggedIn.role), { replace: true })
+        navigate(getDestination(loggedIn.role), { replace: true })
       }
     } catch (err) {
       if (err.message?.includes('menunggu persetujuan')) {
@@ -203,7 +216,7 @@ export default function LoginPage() {
     try {
       await changePassword(password, newPassword)
       setChangePasswordModal(false)
-      navigate(homeFor(user.role), { replace: true })
+      navigate(getDestination(user.role), { replace: true })
     } catch (err) {
       setChangePasswordError(err.message)
     } finally {

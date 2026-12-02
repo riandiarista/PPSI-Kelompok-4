@@ -25,6 +25,8 @@ export async function updateMyProfile(req, res, next) {
     const updated = await profileService.updateMyProfile({
       userId: req.user.user_id,
       full_name: body.full_name,
+      nim: body.nim,
+      jurusan: body.jurusan,
       uploadedFilename: req.file?.filename || null,
       avatar_url: body.avatar_url,
       remove_avatar: body.remove_avatar,

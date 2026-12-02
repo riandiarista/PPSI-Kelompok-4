@@ -41,6 +41,8 @@ export default function KelolaAkunPage() {
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
+    nim: '',
+    jurusan: '',
     password: '',
     role: ROLES.PEMINJAM,
     must_change_password: true,
@@ -141,6 +143,8 @@ export default function KelolaAkunPage() {
       setFormData({
         full_name: '',
         email: '',
+        nim: '',
+        jurusan: '',
         password: '',
         role: ROLES.PEMINJAM,
         must_change_password: true,
@@ -766,6 +770,35 @@ export default function KelolaAkunPage() {
                 />
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[13px] font-semibold text-dark block mb-1">
+                    NIM / NIP <span className="text-muted text-[12px] font-normal">(Opsional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={50}
+                    value={formData.nim}
+                    onChange={(e) => setFormData({ ...formData, nim: e.target.value })}
+                    placeholder="Contoh: 2211521001"
+                    className="w-full h-[42px] px-3.5 border border-border-subtle/80 rounded-[10px] text-[14px] text-dark outline-none focus:border-navy focus:ring-1 focus:ring-navy transition"
+                  />
+                </div>
+                <div>
+                  <label className="text-[13px] font-semibold text-dark block mb-1">
+                    Jurusan / Prodi <span className="text-muted text-[12px] font-normal">(Opsional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={formData.jurusan}
+                    onChange={(e) => setFormData({ ...formData, jurusan: e.target.value })}
+                    placeholder="Contoh: Sastra Inggris"
+                    className="w-full h-[42px] px-3.5 border border-border-subtle/80 rounded-[10px] text-[14px] text-dark outline-none focus:border-navy focus:ring-1 focus:ring-navy transition"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="text-[13px] font-semibold text-dark block mb-1">
                   Role Pengguna <span className="text-danger">*</span>
@@ -1020,6 +1053,14 @@ export default function KelolaAkunPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-[13px]">
+              <div className="p-3 bg-surface rounded-[10px]">
+                <span className="text-muted block text-[11px] font-semibold uppercase">NIM / NIP</span>
+                <span className="font-bold text-dark">{detailUser.nim || '-'}</span>
+              </div>
+              <div className="p-3 bg-surface rounded-[10px]">
+                <span className="text-muted block text-[11px] font-semibold uppercase">Jurusan / Prodi</span>
+                <span className="font-bold text-dark">{detailUser.jurusan || '-'}</span>
+              </div>
               <div className="p-3 bg-surface rounded-[10px]">
                 <span className="text-muted block text-[11px] font-semibold uppercase">Role</span>
                 <span className="font-bold text-dark">{ROLE_LABEL[detailUser.role] || detailUser.role}</span>

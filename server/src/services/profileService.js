@@ -7,6 +7,8 @@ import { avatarUploadDir } from "../middleware/upload.js";
 const AVATAR_URL_PREFIX = "/api/uploads/avatars/";
 const MIN_NAME_LENGTH = 2;
 const MAX_NAME_LENGTH = 150;
+const MAX_NIM_LENGTH = 50;
+const MAX_JURUSAN_LENGTH = 150;
 const MIN_PASSWORD_LENGTH = 6;
 const MAX_PASSWORD_LENGTH = 128;
 
@@ -21,6 +23,8 @@ function mapProfileRow(row) {
     user_id: row.user_id,
     full_name: row.full_name,
     email: row.email,
+    nim: row.nim || null,
+    jurusan: row.jurusan || null,
     role: row.role,
     avatar_url: row.avatar_url || null,
     auth_provider: row.auth_provider,
@@ -62,7 +66,7 @@ function isValidAvatarUrl(value) {
  */
 export async function getMyProfile(userId) {
   const { rows } = await db.query(
-    `SELECT u.user_id, u.full_name, u.email, r.role_name AS role,
+    `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, r.role_name AS role,
             u.avatar_url, u.auth_provider, u.registration_status,
             u.is_active, u.email_verified, u.must_change_password,
             (u.password_hash IS NOT NULL) AS has_password,
@@ -81,19 +85,21 @@ export async function getMyProfile(userId) {
 }
 
 /**
- * Perbarui nama lengkap dan/atau foto profil akun sendiri.
+ * Perbarui nama lengkap, NIM, jurusan, dan/atau foto profil akun sendiri.
  * Email dan role bersifat read-only dan tidak dapat diubah.
  */
 export async function updateMyProfile({
   userId,
   full_name,
+  nim,
+  jurusan,
   uploadedFilename = null,
   avatar_url,
   remove_avatar = false,
   attemptedBody = {},
 }) {
   const { rows: currentRows } = await db.query(
-    `SELECT u.user_id, u.full_name, u.email, u.role_id, r.role_name AS role,
+    `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, u.role_id, r.role_name AS role,
             u.avatar_url, u.auth_provider, u.registration_status,
             u.is_active, u.email_verified, u.must_change_password,
             (u.password_hash IS NOT NULL) AS has_password,
@@ -140,6 +146,24 @@ export async function updateMyProfile({
     throw httpError(400, `Nama lengkap maksimal ${MAX_NAME_LENGTH} karakter`);
   }
 
+  let nextNim = current.nim;
+  if (nim !== undefined) {
+    const trimmedNim = nim === null ? "" : String(nim).trim();
+    if (trimmedNim.length > MAX_NIM_LENGTH) {
+      throw httpError(400, `NIM maksimal ${MAX_NIM_LENGTH} karakter`);
+    }
+    nextNim = trimmedNim || null;
+  }
+
+  let nextJurusan = current.jurusan;
+  if (jurusan !== undefined) {
+    const trimmedJurusan = jurusan === null ? "" : String(jurusan).trim();
+    if (trimmedJurusan.length > MAX_JURUSAN_LENGTH) {
+      throw httpError(400, `Jurusan maksimal ${MAX_JURUSAN_LENGTH} karakter`);
+    }
+    nextJurusan = trimmedJurusan || null;
+  }
+
   let nextAvatarUrl = current.avatar_url;
   const shouldRemove = remove_avatar === true || remove_avatar === "true";
 
@@ -161,14 +185,16 @@ export async function updateMyProfile({
   const { rows: updatedRows } = await db.query(
     `UPDATE users
         SET full_name = $1,
-            avatar_url = $2,
+            nim = $2,
+            jurusan = $3,
+            avatar_url = $4,
             updated_at = NOW()
-      WHERE user_id = $3
-      RETURNING user_id, full_name, email, avatar_url, auth_provider,
+      WHERE user_id = $5
+      RETURNING user_id, full_name, email, nim, jurusan, avatar_url, auth_provider,
                 registration_status, is_active, email_verified,
                 must_change_password, (password_hash IS NOT NULL) AS has_password,
                 created_at, updated_at`,
-    [nextName, nextAvatarUrl, userId]
+    [nextName, nextNim, nextJurusan, nextAvatarUrl, userId]
   );
 
   const updated = updatedRows[0];

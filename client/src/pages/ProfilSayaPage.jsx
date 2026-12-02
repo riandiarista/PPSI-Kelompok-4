@@ -21,8 +21,10 @@ export default function ProfilSayaPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
-  // Form Profil (Nama Lengkap & Foto Profil)
+  // Form Profil (Nama Lengkap, NIM, Jurusan & Foto Profil)
   const [fullName, setFullName] = useState('')
+  const [nim, setNim] = useState('')
+  const [jurusan, setJurusan] = useState('')
   const [avatarFile, setAvatarFile] = useState(null)
   const [avatarPreview, setAvatarPreview] = useState('')
   const [removeAvatar, setRemoveAvatar] = useState(false)
@@ -52,6 +54,8 @@ export default function ProfilSayaPage() {
         if (fetched) {
           setProfile(fetched)
           setFullName(fetched.full_name || '')
+          setNim(fetched.nim || '')
+          setJurusan(fetched.jurusan || '')
           setAvatarLoadError(false)
           updateUser(fetched)
         }
@@ -151,11 +155,15 @@ export default function ProfilSayaPage() {
       if (avatarFile) {
         const formData = new FormData()
         formData.append('full_name', trimmedName)
+        formData.append('nim', nim.trim())
+        formData.append('jurusan', jurusan.trim())
         formData.append('avatar', avatarFile)
         body = formData
       } else {
         body = {
           full_name: trimmedName,
+          nim: nim.trim(),
+          jurusan: jurusan.trim(),
           remove_avatar: removeAvatar,
         }
       }
@@ -169,6 +177,8 @@ export default function ProfilSayaPage() {
       if (updatedUser) {
         setProfile(updatedUser)
         setFullName(updatedUser.full_name || trimmedName)
+        setNim(updatedUser.nim || '')
+        setJurusan(updatedUser.jurusan || '')
         setAvatarLoadError(false)
         updateUser(updatedUser)
       }
@@ -432,6 +442,47 @@ export default function ProfilSayaPage() {
                   placeholder="Masukkan nama lengkap"
                   className="h-[42px] w-full rounded-[10px] border border-neutral-300 bg-white px-3.5 text-[13.5px] text-dark outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
                 />
+              </div>
+
+              {/* NIM & Jurusan (Editable) */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="profile-nim" className="mb-1.5 block text-[13px] font-semibold text-dark">
+                    NIM / NIP
+                  </label>
+                  <input
+                    id="profile-nim"
+                    type="text"
+                    maxLength={50}
+                    value={nim}
+                    onChange={(e) => {
+                      setNim(e.target.value)
+                      setProfileError('')
+                      setProfileSuccess('')
+                    }}
+                    placeholder="Contoh: 2211521001"
+                    className="h-[42px] w-full rounded-[10px] border border-neutral-300 bg-white px-3.5 text-[13.5px] text-dark outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="profile-jurusan" className="mb-1.5 block text-[13px] font-semibold text-dark">
+                    Jurusan / Program Studi
+                  </label>
+                  <input
+                    id="profile-jurusan"
+                    type="text"
+                    maxLength={150}
+                    value={jurusan}
+                    onChange={(e) => {
+                      setJurusan(e.target.value)
+                      setProfileError('')
+                      setProfileSuccess('')
+                    }}
+                    placeholder="Contoh: Sastra Inggris"
+                    className="h-[42px] w-full rounded-[10px] border border-neutral-300 bg-white px-3.5 text-[13.5px] text-dark outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
+                  />
+                </div>
               </div>
 
               {/* Email & Role (Read-only) */}

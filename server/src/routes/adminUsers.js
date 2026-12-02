@@ -107,6 +107,8 @@ router.get("/users", async (req, res) => {
         u.user_id,
         u.full_name,
         u.email,
+        u.nim,
+        u.jurusan,
         u.role_id,
         r.role_name AS role,
         u.is_active,
@@ -185,6 +187,8 @@ router.get("/users/:id", async (req, res) => {
         u.user_id,
         u.full_name,
         u.email,
+        u.nim,
+        u.jurusan,
         u.role_id,
         r.role_name AS role,
         u.is_active,
@@ -235,6 +239,8 @@ router.post("/users", async (req, res) => {
     const email = String(req.body?.email || "").trim().toLowerCase();
     const password = String(req.body?.password || "");
     const roleName = String(req.body?.role || "").trim();
+    const nim = req.body?.nim !== undefined ? String(req.body.nim || "").trim() || null : null;
+    const jurusan = req.body?.jurusan !== undefined ? String(req.body.jurusan || "").trim() || null : null;
     const mustChangePassword = Boolean(req.body?.must_change_password);
 
     // Validasi field wajib
@@ -301,19 +307,19 @@ router.post("/users", async (req, res) => {
     // Akun yang dibuat Tendik otomatis berstatus aktif dan approved
     const { rows: createdRows } = await db.query(
       `INSERT INTO users (
-        role_id, full_name, email, password_hash, is_active,
+        role_id, full_name, email, nim, jurusan, password_hash, is_active,
         registration_status, auth_provider, email_verified,
         approved_at, approved_by, must_change_password
       ) VALUES (
-        $1, $2, $3, $4, TRUE,
+        $1, $2, $3, $4, $5, $6, TRUE,
         'approved', 'local', TRUE,
-        NOW(), $5, $6
+        NOW(), $7, $8
       )
       RETURNING
-        user_id, full_name, email, role_id, is_active,
+        user_id, full_name, email, nim, jurusan, role_id, is_active,
         registration_status, auth_provider, email_verified,
         must_change_password, created_at`,
-      [roleId, fullName, email, passwordHash, req.user.user_id, mustChangePassword]
+      [roleId, fullName, email, nim, jurusan, passwordHash, req.user.user_id, mustChangePassword]
     );
 
     const newUser = createdRows[0];

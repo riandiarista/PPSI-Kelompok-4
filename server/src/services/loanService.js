@@ -1,5 +1,6 @@
 import db from "../config/db.js";
 import { LOAN_RULES, WIB_OFFSET } from "../constants/loanRules.js";
+import { enqueueNewLoanNotification } from "./kadepNotificationService.js";
 
 /**
  * Validasi ketersediaan barang dan bentrok jadwal peminjaman (#24).
@@ -283,6 +284,9 @@ export async function createLoanRequest({ item_id, purpose, borrow_date, duratio
 
     await client.query("COMMIT");
 
+    // Jadwalkan pengiriman notifikasi email ke Kadep secara asynchronous (background job)
+    enqueueNewLoanNotification(request.request_id);
+
     return {
       ...request,
       // review_queue_date dari pg berupa Date lokal; kirim sebagai YYYY-MM-DD
@@ -351,6 +355,8 @@ export async function getApprovalQueue({ tab = "queue", actorUserId, now = new D
       r.borrower_id,
       u.full_name AS borrower_name,
       u.email AS borrower_email,
+      u.nim AS borrower_nim,
+      u.jurusan AS borrower_jurusan,
       ro.role_name AS borrower_role,
       COALESCE(ug.point_balance, 0)::int AS borrower_points,
       COALESCE(ug.discipline_level, 'beginner') AS borrower_discipline_level,
@@ -459,6 +465,8 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
       r.borrower_id,
       u.full_name AS borrower_name,
       u.email AS borrower_email,
+      u.nim AS borrower_nim,
+      u.jurusan AS borrower_jurusan,
       ro.role_name AS borrower_role,
       COALESCE(ug.point_balance, 0)::int AS total_points,
       COALESCE(ug.discipline_level, 'beginner') AS discipline_level,
@@ -638,6 +646,8 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
         borrower_id: it.borrower_id,
         borrower_name: it.borrower_name,
         borrower_email: it.borrower_email,
+        borrower_nim: it.borrower_nim,
+        borrower_jurusan: it.borrower_jurusan,
         borrower_role: it.borrower_role,
         total_points: it.total_points,
         discipline_level: it.discipline_level,

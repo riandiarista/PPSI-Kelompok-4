@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
@@ -61,6 +62,9 @@ function formatDateTime(isoStr) {
 }
 
 export default function AntreanPersetujuanPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const targetRequestIdParam = Number(searchParams.get('request_id') || searchParams.get('requestId'))
+
   // State data utama
   const [items, setItems] = useState([])
   const [priorityData, setPriorityData] = useState(null)
@@ -153,6 +157,52 @@ export default function AntreanPersetujuanPage() {
       cancelled = true
     }
   }, [activeTab, refreshKey, search])
+
+  // Deep-link dari CTA email "Tinjau Pengajuan" (?request_id=123)
+  useEffect(() => {
+    if (!Number.isInteger(targetRequestIdParam) || targetRequestIdParam <= 0) return
+
+    let cancelled = false
+    api('/loans/queue?tab=all')
+      .then((res) => {
+        if (cancelled) return
+        const allItems = res.data || []
+        const target = allItems.find((x) => Number(x.request_id) === targetRequestIdParam)
+        if (!target) {
+          showToast(`Pengajuan #${targetRequestIdParam} tidak ditemukan.`, 'error')
+          return
+        }
+
+        const today = todayWib()
+        if (target.request_status === 'approved' || target.request_status === 'rejected') {
+          setActiveTab('history')
+        } else if (target.review_queue_date && target.review_queue_date > today) {
+          setActiveTab('scheduled')
+        } else {
+          setActiveTab('queue')
+        }
+        setDetailItem(target)
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          showToast(err.message || 'Gagal membuka detail pengajuan', 'error')
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [targetRequestIdParam])
+
+  const closeDetailModal = () => {
+    setDetailItem(null)
+    if (searchParams.has('request_id') || searchParams.has('requestId')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('request_id')
+      next.delete('requestId')
+      setSearchParams(next, { replace: true })
+    }
+  }
 
   // Filter pencarian dan overlap
   const filteredItems = useMemo(() => {
@@ -1295,14 +1345,14 @@ export default function AntreanPersetujuanPage() {
       {/* ======================================================== */}
       {detailItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-[16px] bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="w-full max-w-lg rounded-[16px] bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-neutral-200/80 pb-3">
               <h3 className="text-[16px] font-bold text-[#14231F]">
                 Detail Pengajuan Peminjaman #{detailItem.request_id}
               </h3>
               <button
                 type="button"
-                onClick={() => setDetailItem(null)}
+                onClick={closeDetailModal}
                 className="text-neutral-400 hover:text-neutral-600"
               >
                 <Icon name="x" size={18} />
@@ -1315,8 +1365,22 @@ export default function AntreanPersetujuanPage() {
                 <span className="font-semibold text-[#14231F]">{detailItem.borrower_name}</span>
               </div>
               <div className="grid grid-cols-2 gap-2 border-b border-neutral-100 pb-2">
+                <span className="text-[#71827D]">NIM:</span>
+                <span className="font-medium text-[#14231F]">{detailItem.borrower_nim || '-'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 border-b border-neutral-100 pb-2">
+                <span className="text-[#71827D]">Jurusan:</span>
+                <span className="font-medium text-[#14231F]">{detailItem.borrower_jurusan || '-'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 border-b border-neutral-100 pb-2">
                 <span className="text-[#71827D]">Email Peminjam:</span>
                 <span className="text-[#14231F]">{detailItem.borrower_email}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 border-b border-neutral-100 pb-2">
+                <span className="text-[#71827D]">Poin Peminjam:</span>
+                <span className="font-semibold text-purple-800">
+                  {detailItem.borrower_points ?? 0} Poin
+                </span>
               </div>
               <div className="grid grid-cols-2 gap-2 border-b border-neutral-100 pb-2">
                 <span className="text-[#71827D]">Barang:</span>
@@ -1364,10 +1428,44 @@ export default function AntreanPersetujuanPage() {
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end">
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              {detailItem.request_status === 'pending' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailItem
+                      closeDetailModal()
+                      setRejectModal({
+                        open: true,
+                        item: target,
+                        reason: '',
+                        loading: false,
+                        validationError: '',
+                      })
+                    }}
+                    className="inline-flex items-center gap-1 rounded-[10px] border border-red-300 bg-white px-4 py-2 text-[13px] font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    <Icon name="x" size={14} />
+                    Tolak
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailItem
+                      closeDetailModal()
+                      setApproveModal({ open: true, item: target, loading: false })
+                    }}
+                    className="inline-flex items-center gap-1 rounded-[10px] bg-[#14532D] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#0f3f22]"
+                  >
+                    <Icon name="check" size={14} />
+                    Setujui
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                onClick={() => setDetailItem(null)}
+                onClick={closeDetailModal}
                 className="rounded-[10px] bg-neutral-100 px-4 py-2 text-[13px] font-medium text-[#14231F] hover:bg-neutral-200"
               >
                 Tutup

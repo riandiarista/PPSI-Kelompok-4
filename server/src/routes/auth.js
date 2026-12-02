@@ -101,7 +101,7 @@ router.post("/login", async (req, res) => {
   }
 
   const { rows } = await db.query(
-    `SELECT u.user_id, u.full_name, u.email, u.password_hash, u.is_active,
+    `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, u.password_hash, u.is_active,
             u.registration_status, u.auth_provider, u.avatar_url, u.must_change_password,
             u.rejection_reason, r.role_name AS role,
             u.frozen_until, u.frozen_reason, ${IS_FROZEN_SQL} AS is_frozen
@@ -171,6 +171,8 @@ router.post("/login", async (req, res) => {
         user_id: user.user_id,
         full_name: user.full_name,
         email: user.email,
+        nim: user.nim || null,
+        jurusan: user.jurusan || null,
         role: user.role,
         auth_provider: user.auth_provider,
         avatar_url: user.avatar_url,
