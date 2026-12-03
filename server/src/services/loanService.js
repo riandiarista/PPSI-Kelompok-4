@@ -1,6 +1,8 @@
 import db from "../config/db.js";
 import { LOAN_RULES, WIB_OFFSET } from "../constants/loanRules.js";
 import { enqueueNewLoanNotification } from "./kadepNotificationService.js";
+import { enqueueLoanApprovedNotification } from "./tendikNotificationService.js";
+import { enqueueBorrowerApprovedNotification } from "./borrowerNotificationService.js";
 
 /**
  * Validasi ketersediaan barang dan bentrok jadwal peminjaman (#24).
@@ -988,6 +990,11 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
     }
 
     await client.query("COMMIT");
+
+    // Jadwalkan notifikasi email "siap serah terima" ke Tendik secara asynchronous (background job)
+    enqueueLoanApprovedNotification(reqId);
+    // Jadwalkan notifikasi email "pengajuan disetujui" ke peminjam
+    enqueueBorrowerApprovedNotification(reqId);
 
     return {
       request_id: reqId,

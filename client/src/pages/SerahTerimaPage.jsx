@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
@@ -37,6 +38,14 @@ function formatRentang(start, end) {
 
 // ─── Komponen Utama ───────────────────────────────────────────────────────────
 export default function SerahTerimaPage() {
+  // Deep-link dari CTA email "Proses Serah Terima" (?request_id=123)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const targetRequestIdParam = Number(searchParams.get('request_id') || searchParams.get('requestId'))
+  const [highlightId, setHighlightId] = useState(null)
+  const deepLinkIdRef = useRef(
+    Number.isInteger(targetRequestIdParam) && targetRequestIdParam > 0 ? targetRequestIdParam : null
+  )
+
   const [items, setItems]           = useState([])
   const [loading, setLoading]       = useState(true)
   const [error, setError]           = useState('')
@@ -58,14 +67,45 @@ export default function SerahTerimaPage() {
 
   const refreshData = () => { setLoading(true); setRefreshKey((k) => k + 1) }
 
+  // Sorot pengajuan yang dituju dari email (sekali saja, setelah data pertama dimuat)
+  const focusDeepLinkTarget = (data) => {
+    const targetId = deepLinkIdRef.current
+    if (!targetId) return
+    deepLinkIdRef.current = null
+
+    const target = data.find((x) => Number(x.request_id) === targetId)
+    if (target) {
+      setSearch('')
+      setHighlightId(target.request_id)
+      showToast(`Pengajuan #${target.request_id} (${target.item_name}) siap diserahterimakan.`, 'info')
+      setTimeout(() => {
+        document
+          .getElementById(`handover-row-${target.request_id}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 100)
+    } else {
+      showToast(
+        `Pengajuan #${targetId} tidak ada di daftar serah terima (mungkin sudah diserahterimakan).`,
+        'error'
+      )
+    }
+
+    const next = new URLSearchParams(searchParams)
+    next.delete('request_id')
+    next.delete('requestId')
+    setSearchParams(next, { replace: true })
+  }
+
   // Fetch daftar pengajuan disetujui yang belum diserahterimakan
   useEffect(() => {
     let cancelled = false
     api('/handover/pending')
       .then((res) => {
         if (cancelled) return
-        setItems(res.data || [])
+        const data = res.data || []
+        setItems(data)
         setError('')
+        focusDeepLinkTarget(data)
       })
       .catch((err) => {
         if (cancelled) return
@@ -73,6 +113,8 @@ export default function SerahTerimaPage() {
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
+    // focusDeepLinkTarget hanya berjalan sekali (dijaga oleh deepLinkIdRef)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey])
 
   // Filter pencarian
@@ -229,7 +271,15 @@ export default function SerahTerimaPage() {
                   const isNotStarted = item.is_not_started
 
                   return (
-                    <tr key={item.request_id} className="transition-colors hover:bg-neutral-50/60">
+                    <tr
+                      key={item.request_id}
+                      id={`handover-row-${item.request_id}`}
+                      className={`transition-colors ${
+                        highlightId === item.request_id
+                          ? 'bg-amber-50 ring-2 ring-inset ring-amber-300'
+                          : 'hover:bg-neutral-50/60'
+                      }`}
+                    >
                       {/* Peminjam */}
                       <td className="px-3.5 py-3.5 align-top">
                         <div className="font-semibold text-[#14231F]">{item.borrower_name || 'Tanpa Nama'}</div>

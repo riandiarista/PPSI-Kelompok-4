@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../components/Icon'
-import { api } from '../lib/api'
+import ImporInventarisModal from '../components/ImporInventarisModal'
+import { api, apiDownload } from '../lib/api'
 
 // Label & Badge Helper untuk Kondisi Fisik
 const CONDITION_MAP = {
@@ -89,17 +90,44 @@ export default function KelolaInventarisPage() {
       })
   }, [refreshKey])
 
-  // Fetch Daftar Barang
-  useEffect(() => {
-    let cancelled = false
+  // Query filter daftar barang (dipakai juga untuk ekspor Excel)
+  const buildItemQuery = () => {
     const query = new URLSearchParams()
     if (search.trim()) query.set('search', search.trim())
     if (categoryFilter !== 'all') query.set('category_id', categoryFilter)
     if (conditionFilter !== 'all') query.set('condition', conditionFilter)
     if (statusFilter !== 'all') query.set('availability_status', statusFilter)
     if (activeFilter !== 'all') query.set('is_active', activeFilter)
+    return query.toString()
+  }
 
-    api(`/inventory/items?${query.toString()}`)
+  // Ekspor & Impor Excel
+  const [showImportModal, setShowImportModal] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  const handleExportExcel = async () => {
+    setExporting(true)
+    try {
+      const filename = await apiDownload(`/inventory/items/export?${buildItemQuery()}`, 'data-inventaris.xlsx')
+      showToast(`Data inventaris berhasil diekspor (${filename})`)
+    } catch (err) {
+      showToast(err.message || 'Gagal mengekspor data inventaris', 'error')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleImported = (result, message) => {
+    setShowImportModal(false)
+    showToast(message || `${result.imported} barang berhasil diimpor`)
+    triggerRefresh()
+  }
+
+  // Fetch Daftar Barang
+  useEffect(() => {
+    let cancelled = false
+
+    api(`/inventory/items?${buildItemQuery()}`)
       .then((res) => {
         if (cancelled) return
         setItems(res.data || [])
@@ -117,6 +145,8 @@ export default function KelolaInventarisPage() {
     return () => {
       cancelled = true
     }
+    // buildItemQuery hanya membaca filter yang sudah tercantum di bawah
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, categoryFilter, conditionFilter, statusFilter, activeFilter, refreshKey])
 
   // ==========================================
@@ -365,8 +395,8 @@ export default function KelolaInventarisPage() {
       )}
 
       {/* Header Halaman */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="min-w-0 flex-1">
           <h1 className="text-[24px] font-extrabold text-dark tracking-[-0.01em]">
             Kelola Inventaris & Kategori Barang
           </h1>
@@ -375,7 +405,29 @@ export default function KelolaInventarisPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:shrink-0">
+          {activeTab === 'items' && (
+            <>
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={exporting}
+                title="Unduh data barang sesuai filter yang sedang aktif"
+                className="inline-flex items-center justify-center gap-2 rounded-[10px] border border-border-subtle bg-white px-4 py-2.5 text-[14px] font-bold text-navy shadow-sm transition hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer shrink-0"
+              >
+                <Icon name="download" size={16} />
+                <span>{exporting ? 'Mengekspor...' : 'Ekspor Excel'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-[10px] border border-border-subtle bg-white px-4 py-2.5 text-[14px] font-bold text-navy shadow-sm transition hover:bg-neutral-50 cursor-pointer shrink-0"
+              >
+                <Icon name="upload" size={16} />
+                <span>Impor Excel</span>
+              </button>
+            </>
+          )}
           {activeTab === 'items' ? (
             <button
               type="button"
@@ -830,6 +882,15 @@ export default function KelolaInventarisPage() {
             )}
           </div>
         </div>
+      )}
+
+      {/* MODAL: IMPOR EXCEL */}
+      {showImportModal && (
+        <ImporInventarisModal
+          categories={categories}
+          onClose={() => setShowImportModal(false)}
+          onImported={handleImported}
+        />
       )}
 
       {/* ========================================================= */}

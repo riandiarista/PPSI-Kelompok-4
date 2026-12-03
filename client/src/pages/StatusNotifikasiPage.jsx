@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
@@ -146,6 +147,28 @@ export default function StatusNotifikasiPage() {
     }, 4500)
   }
 
+  // Deep-link dari CTA email "Lihat Status Peminjaman" (?request_id=123)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const deepLinkIdRef = useRef(Number(searchParams.get('request_id') || searchParams.get('requestId')) || null)
+
+  const openDeepLinkTarget = (data) => {
+    const targetId = deepLinkIdRef.current
+    if (!targetId) return
+    deepLinkIdRef.current = null
+
+    const target = data.find((x) => Number(x.request_id) === targetId)
+    if (target) {
+      setSelectedLoan(target)
+    } else {
+      showToast(`Pengajuan #${targetId} tidak ditemukan.`, 'error')
+    }
+
+    const next = new URLSearchParams(searchParams)
+    next.delete('request_id')
+    next.delete('requestId')
+    setSearchParams(next, { replace: true })
+  }
+
   // Ambil data peminjaman milik peminjam
   const fetchLoans = async () => {
     setLoadingLoans(true)
@@ -154,6 +177,7 @@ export default function StatusNotifikasiPage() {
       if (res?.success) {
         setLoans(res.data || [])
         if (res.counts) setCounts(res.counts)
+        openDeepLinkTarget(res.data || [])
       }
     } catch (err) {
       showToast(err.message || 'Gagal memuat daftar peminjaman', 'error')

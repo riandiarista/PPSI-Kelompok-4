@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import Icon from '../components/Icon'
-import { api } from '../lib/api'
+import { api, apiDownload } from '../lib/api'
 
 const ACTIVITY_PAGE_SIZE = 20
 
@@ -158,6 +158,44 @@ export default function HistoryReportPage({ isKadep = false }) {
   const [loanPunctualityFilter, setLoanPunctualityFilter] = useState('all') // 'all' | 'on_time' | 'late'
   const [loanConditionFilter, setLoanConditionFilter] = useState('all') // 'all' | 'good' | 'damaged'
   const [inventoryStatusFilter, setInventoryStatusFilter] = useState('all')
+  const [exportingInventory, setExportingInventory] = useState(false)
+  const [exportError, setExportError] = useState('')
+
+  // Ekspor riwayat peminjaman (.xlsx) sesuai pencarian, filter, dan pengelompokan yang aktif
+  const [exportingLoans, setExportingLoans] = useState(false)
+  const handleExportLoans = async () => {
+    setExportingLoans(true)
+    setExportError('')
+    try {
+      const query = new URLSearchParams({
+        punctuality: loanPunctualityFilter,
+        condition: loanConditionFilter,
+        group_by: groupBy,
+      })
+      if (search.trim()) query.set('search', search.trim())
+      await apiDownload(`/loans/history/export?${query.toString()}`, 'riwayat-peminjaman.xlsx')
+    } catch (err) {
+      setExportError(err.message || 'Gagal mengekspor riwayat peminjaman')
+    } finally {
+      setExportingLoans(false)
+    }
+  }
+
+  // Ekspor laporan inventaris (.xlsx) sesuai filter status & pencarian yang aktif
+  const handleExportInventory = async () => {
+    setExportingInventory(true)
+    setExportError('')
+    try {
+      const query = new URLSearchParams()
+      if (search.trim()) query.set('search', search.trim())
+      if (inventoryStatusFilter !== 'all') query.set('availability_status', inventoryStatusFilter)
+      await apiDownload(`/inventory/report/export?${query.toString()}`, 'laporan-inventaris.xlsx')
+    } catch (err) {
+      setExportError(err.message || 'Gagal mengekspor laporan inventaris')
+    } finally {
+      setExportingInventory(false)
+    }
+  }
 
   // Data states
   const [loans, setLoans] = useState([])
@@ -276,6 +314,7 @@ export default function HistoryReportPage({ isKadep = false }) {
     if (tabId === activeTab) return
     setActiveTab(tabId)
     setSearch('')
+    setExportError('')
     setActivityPage(1)
     setLoading(true)
   }
@@ -350,26 +389,44 @@ export default function HistoryReportPage({ isKadep = false }) {
               </button>
             </div>
 
-            {/* Input Pencarian */}
-            <div className="relative w-full sm:w-[280px]">
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari barang atau peminjam..."
-                className="w-full rounded-[10px] border border-neutral-300 bg-white px-3.5 py-1.5 text-[13px] text-[#14231F] placeholder:text-neutral-400 focus:border-[#1E3F70] focus:outline-none focus:ring-2 focus:ring-[#1E3F70]/15"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
-                >
-                  <Icon name="x" size={14} />
-                </button>
-              )}
+            {/* Input Pencarian & Ekspor */}
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="relative w-full sm:w-[280px]">
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cari barang atau peminjam..."
+                  className="w-full rounded-[10px] border border-neutral-300 bg-white px-3.5 py-1.5 text-[13px] text-[#14231F] placeholder:text-neutral-400 focus:border-[#1E3F70] focus:outline-none focus:ring-2 focus:ring-[#1E3F70]/15"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600"
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleExportLoans}
+                disabled={exportingLoans}
+                title="Unduh riwayat peminjaman (Excel) sesuai filter yang aktif"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-[10px] bg-[#1E3F70] px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#162e55] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Icon name="download" size={14} />
+                {exportingLoans ? 'Mengekspor...' : 'Ekspor Excel'}
+              </button>
             </div>
           </div>
+
+          {exportError && (
+            <div className="rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12.5px] text-red-700">
+              {exportError}
+            </div>
+          )}
 
           {/* Filter Cepat: Ketepatan & Kondisi */}
           <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
@@ -575,16 +632,34 @@ export default function HistoryReportPage({ isKadep = false }) {
               ))}
             </div>
 
-            <div className="relative w-full sm:w-[240px]">
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari barang atau kategori..."
-                className="w-full rounded-[8px] border border-neutral-300 bg-white px-3 py-1.5 text-[12.5px] text-[#14231F] placeholder:text-neutral-400 focus:border-[#1E3F70] focus:outline-none focus:ring-1 focus:ring-[#1E3F70]"
-              />
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <div className="relative w-full sm:w-[240px]">
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cari barang atau kategori..."
+                  className="w-full rounded-[8px] border border-neutral-300 bg-white px-3 py-1.5 text-[12.5px] text-[#14231F] placeholder:text-neutral-400 focus:border-[#1E3F70] focus:outline-none focus:ring-1 focus:ring-[#1E3F70]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleExportInventory}
+                disabled={exportingInventory}
+                title="Unduh laporan inventaris (Excel) sesuai filter yang aktif"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] bg-[#1E3F70] px-3 py-1.5 text-[12.5px] font-semibold text-white shadow-2xs transition hover:bg-[#162e55] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Icon name="download" size={14} />
+                {exportingInventory ? 'Mengekspor...' : 'Ekspor Excel'}
+              </button>
             </div>
           </div>
+
+          {exportError && (
+            <div className="rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12.5px] text-red-700">
+              {exportError}
+            </div>
+          )}
 
           {/* Daftar Barang Inventaris */}
           {filteredInventory.length === 0 ? (

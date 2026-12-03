@@ -137,3 +137,48 @@ export function handleUploadAvatar(fieldName = "avatar") {
 
 export { avatarUploadDir };
 export default upload;
+
+// Konfigurasi upload file Excel untuk impor inventaris (disimpan di memori, tidak ke disk)
+const uploadExcel = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (ext === ".xlsx") {
+      cb(null, true);
+    } else {
+      const error = new Error("Format file tidak didukung. Harap unggah file Excel berformat .xlsx.");
+      error.status = 400;
+      cb(error, false);
+    }
+  },
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5 MB
+  },
+});
+
+/**
+ * Middleware upload satu file Excel (.xlsx) dengan penanganan error JSON HTTP 400.
+ */
+export function handleUploadExcel(fieldName = "file") {
+  const multerMiddleware = uploadExcel.single(fieldName);
+
+  return (req, res, next) => {
+    multerMiddleware(req, res, (err) => {
+      if (err instanceof multer.MulterError) {
+        return res.status(400).json({
+          success: false,
+          message:
+            err.code === "LIMIT_FILE_SIZE"
+              ? "Ukuran file terlalu besar. Ukuran maksimal file Excel adalah 5 MB."
+              : `Gagal mengunggah file: ${err.message}`,
+        });
+      } else if (err) {
+        return res.status(400).json({
+          success: false,
+          message: err.message || "Gagal memproses unggahan file Excel",
+        });
+      }
+      next();
+    });
+  };
+}

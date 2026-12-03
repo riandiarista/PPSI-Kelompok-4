@@ -2,7 +2,7 @@ import { Router } from "express";
 import { authenticate } from "../middleware/authenticate.js";
 import { authorize } from "../middleware/authorize.js";
 import { ACCESS } from "../constants/roles.js";
-import { handleUploadSingle } from "../middleware/upload.js";
+import { handleUploadExcel, handleUploadSingle } from "../middleware/upload.js";
 import * as inventoryController from "../controllers/inventoryController.js";
 
 const router = Router();
@@ -58,6 +58,40 @@ router.get(
   "/items",
   authorize(...ACCESS.lihatBarang),
   inventoryController.getItems
+);
+
+// ==========================================
+// RUTE EKSPOR / IMPOR EXCEL (hanya Tendik)
+// Harus didaftarkan sebelum /items/:id agar "export" tidak dibaca sebagai ID.
+// ==========================================
+
+// GET /api/inventory/items/export -> Unduh data inventaris (.xlsx) sesuai filter
+router.get(
+  "/items/export",
+  authorize(...ACCESS.kelolaBarang),
+  inventoryController.exportItems
+);
+
+// GET /api/inventory/report/export -> Unduh laporan inventaris (.xlsx) (Tendik & Kadep)
+router.get(
+  "/report/export",
+  authorize(...ACCESS.lihatLaporan),
+  inventoryController.exportInventoryReport
+);
+
+// GET /api/inventory/import/template -> Unduh template impor (.xlsx)
+router.get(
+  "/import/template",
+  authorize(...ACCESS.kelolaBarang),
+  inventoryController.downloadImportTemplate
+);
+
+// POST /api/inventory/import -> Periksa (dry_run=true) atau simpan data barang dari Excel
+router.post(
+  "/import",
+  authorize(...ACCESS.kelolaBarang),
+  handleUploadExcel("file"),
+  inventoryController.importItems
 );
 
 // GET /api/inventory/items/:id -> Detail barang

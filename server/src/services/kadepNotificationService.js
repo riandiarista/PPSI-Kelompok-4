@@ -36,7 +36,7 @@ function isRunningInTestContext() {
   return Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === "test";
 }
 
-function escapeHtml(value) {
+export function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -45,7 +45,7 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function resolveClientBaseUrl(overrideUrl = null) {
+export function resolveClientBaseUrl(overrideUrl = null) {
   const raw = overrideUrl || process.env.CLIENT_URL || "http://localhost:5173";
   return String(raw).trim().replace(/\/+$/, "");
 }

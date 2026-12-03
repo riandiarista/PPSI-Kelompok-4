@@ -1,4 +1,5 @@
 import * as loanService from "../services/loanService.js";
+import * as loanExcelService from "../services/loanExcelService.js";
 
 /**
  * Controller modul peminjaman: validasi ketersediaan & bentrok jadwal (#24).
@@ -241,6 +242,27 @@ export async function cancelLoanRequest(req, res, next) {
         message: err.message,
       });
     }
+    next(err);
+  }
+}
+
+// GET /api/loans/history/export -> unduh laporan riwayat peminjaman (.xlsx) untuk Tendik & Kadep
+export async function exportLoanHistory(req, res, next) {
+  try {
+    const file = await loanExcelService.exportLoanHistoryToExcel(
+      {
+        search: req.query.search || "",
+        punctuality: req.query.punctuality || "all",
+        condition: req.query.condition || "all",
+        groupBy: req.query.group_by || "item",
+      },
+      { exportedBy: `${req.user?.full_name || "-"} (${req.user?.role || "-"})` }
+    );
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
+    res.send(file.buffer);
+  } catch (err) {
     next(err);
   }
 }

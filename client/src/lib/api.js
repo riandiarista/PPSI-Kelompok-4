@@ -53,3 +53,40 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   return data
 }
+
+/**
+ * Unduh file dari API (mis. ekspor Excel) dengan token login, lalu simpan di browser.
+ * Nama file diambil dari header Content-Disposition bila tersedia.
+ */
+export async function apiDownload(path, fallbackFilename = 'download') {
+  const token = getToken()
+  let res
+  try {
+    res = await fetch(`/api${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+  } catch {
+    throw new Error(UNREACHABLE)
+  }
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    if (!data && res.status >= 502 && res.status <= 504) throw new Error(UNREACHABLE)
+    throw new Error(data?.message || 'Gagal mengunduh file')
+  }
+
+  const disposition = res.headers.get('Content-Disposition') || ''
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  const filename = match ? match[1] : fallbackFilename
+
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return filename
+}
