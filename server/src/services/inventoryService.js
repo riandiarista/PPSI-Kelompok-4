@@ -494,24 +494,30 @@ export async function updateItem({
     throw err;
   }
 
-  // Aturan Bisnis: Jika barang sedang dipinjam (borrowed), status operasionalnya tidak boleh langsung diubah sembarangan tanpa melalui alur pengembalian
-  if (oldItem.availability_status === "borrowed" && availability_status && availability_status !== "borrowed") {
-    // Periksa apakah ada transaksi pinjam yang aktif
-    const { rows: activeLoans } = await db.query(
-      `SELECT lt.loan_id
-         FROM loan_transactions lt
-         JOIN loan_requests lr ON lr.request_id = lt.request_id
-        WHERE lr.item_id = $1 AND lt.transaction_status = 'borrowed'`,
-      [id]
+  // Aturan Bisnis: Barang yang sedang berstatus 'borrowed' atau memiliki transaksi peminjaman aktif dilarang diedit
+  if (oldItem.availability_status === "borrowed") {
+    const err = new Error(
+      `Barang "${oldItem.item_name}" sedang berstatus 'Sedang dipinjam'. Data barang yang sedang dipinjam tidak dapat diedit hingga dikembalikan.`
     );
+    err.status = 400;
+    throw err;
+  }
 
-    if (activeLoans.length > 0) {
-      const err = new Error(
-        "Barang saat ini masih berstatus 'Sedang dipinjam' dalam transaksi peminjaman aktif. Status operasional hanya dapat berubah melalui modul Serah Terima & Pengembalian."
-      );
-      err.status = 400;
-      throw err;
-    }
+  const { rows: activeLoans } = await db.query(
+    `SELECT lt.loan_id
+       FROM loan_transactions lt
+       JOIN loan_requests lr ON lr.request_id = lt.request_id
+      WHERE lr.item_id = $1 AND lt.transaction_status IN ('borrowed', 'overdue')
+      LIMIT 1`,
+    [id]
+  );
+
+  if (activeLoans.length > 0) {
+    const err = new Error(
+      `Barang "${oldItem.item_name}" masih memiliki transaksi peminjaman aktif. Data barang tidak dapat diedit hingga proses pengembalian selesai.`
+    );
+    err.status = 400;
+    throw err;
   }
 
   const targetCondition = item_condition || oldItem.item_condition;

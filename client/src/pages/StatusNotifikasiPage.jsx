@@ -205,6 +205,11 @@ export default function StatusNotifikasiPage() {
     fetchLoans()
   }, [subTab, search])
 
+  // Muat notifikasi sejak awal agar badge angka langsung tampil sebelum tab Notifikasi & Pengingat ditekan
+  useEffect(() => {
+    fetchNotifications()
+  }, [])
+
   useEffect(() => {
     if (mainTab === 'notifications') {
       fetchNotifications()
@@ -260,7 +265,7 @@ export default function StatusNotifikasiPage() {
         <button
           onClick={() => {
             fetchLoans()
-            if (mainTab === 'notifications') fetchNotifications()
+            fetchNotifications()
             showToast('Data berhasil diperbarui', 'success')
           }}
           className="inline-flex items-center gap-2 self-start rounded-[10px] border border-border-subtle bg-white px-3.5 py-2 text-[13px] font-semibold text-dark shadow-sm hover:bg-neutral-50 active:scale-[0.98] sm:self-auto"

@@ -236,6 +236,13 @@ export default function KelolaInventarisPage() {
   }
 
   const handleOpenEditItem = (item) => {
+    if (item.availability_status === 'borrowed') {
+      showToast(
+        `Barang "${item.item_name}" sedang dipinjam! Data barang tidak dapat diedit hingga dikembalikan.`,
+        'error'
+      )
+      return
+    }
     setFormError('')
     setEditItemModal({ open: true, item })
     setItemFormData({
@@ -251,6 +258,10 @@ export default function KelolaInventarisPage() {
 
   const handleUpdateItemSubmit = async (e) => {
     e.preventDefault()
+    if (editItemModal.item?.availability_status === 'borrowed') {
+      setFormError('Barang yang sedang dipinjam tidak dapat diedit hingga dikembalikan.')
+      return
+    }
     setFormError('')
     setSubmitting(true)
     try {
@@ -741,9 +752,18 @@ export default function KelolaInventarisPage() {
                               {/* Edit Button */}
                               <button
                                 type="button"
+                                disabled={isBorrowed}
                                 onClick={() => handleOpenEditItem(item)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] bg-surface hover:bg-neutral-200/70 text-dark text-[13px] font-semibold transition cursor-pointer"
-                                title="Edit data barang"
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] text-[13px] font-semibold transition ${
+                                  isBorrowed
+                                    ? 'bg-neutral-100 text-neutral-400 border border-neutral-200 cursor-not-allowed'
+                                    : 'bg-surface hover:bg-neutral-200/70 text-dark cursor-pointer'
+                                }`}
+                                title={
+                                  isBorrowed
+                                    ? 'Barang sedang dipinjam (tidak dapat diedit)'
+                                    : 'Edit data barang'
+                                }
                               >
                                 <Icon name="edit" size={14} />
                                 <span>Edit</span>

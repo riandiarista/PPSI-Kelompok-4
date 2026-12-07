@@ -98,11 +98,32 @@ test("Modul Inventaris: Otorisasi & CRUD Kategori dan Barang", async () => {
   assert.equal(updateItemRes.data.data.item_condition, "minor_damage");
   assert.equal(updateItemRes.data.data.availability_status, "maintenance");
 
-  // 5. ATURAN BISNIS: Barang yang sedang 'borrowed' DILARANG KERAS untuk dinonaktifkan
+  // 5. ATURAN BISNIS: Barang yang sedang 'borrowed' DILARANG KERAS untuk diedit maupun dinonaktifkan
   // Kita simulasikan status barang diubah ke 'borrowed'
   await db.query(
     "UPDATE items SET availability_status = 'borrowed' WHERE item_id = $1",
     [itemId]
+  );
+
+  const editBorrowedRes = await req(`/api/inventory/items/${itemId}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: {
+      category_id: categoryId,
+      item_name: `${itemName} (Edit Saat Dipinjam)`,
+      item_condition: "good",
+      availability_status: "borrowed",
+    },
+  });
+  assert.equal(
+    editBorrowedRes.status,
+    400,
+    "Edit barang yang sedang berstatus 'borrowed' harus ditolak (400)"
+  );
+  assert.match(
+    editBorrowedRes.data.message,
+    /tidak dapat diedit/i,
+    "Pesan error harus menjelaskan larangan edit barang yang sedang dipinjam"
   );
 
   const deactiveBorrowedRes = await req(`/api/inventory/items/${itemId}/status`, {

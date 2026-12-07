@@ -498,15 +498,15 @@ export default function KelolaAkunPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-[14px]">
-              <thead className="bg-[#FAFBF9] border-b border-border-subtle/50 text-[12px] font-bold uppercase tracking-wider text-muted">
+            <table className="w-full text-left text-[13.5px] border-collapse">
+              <thead className="bg-[#FAFBF9] border-b border-border-subtle/50 text-[11.5px] font-bold uppercase tracking-wider text-muted">
                 <tr>
-                  <th scope="col" className="px-5 py-3.5">Pengguna</th>
-                  <th scope="col" className="px-5 py-3.5">Role</th>
-                  <th scope="col" className="px-5 py-3.5">Sumber</th>
-                  <th scope="col" className="px-5 py-3.5">Status Persetujuan</th>
-                  <th scope="col" className="px-5 py-3.5">Status Keaktifan</th>
-                  <th scope="col" className="px-5 py-3.5 text-right">Aksi</th>
+                  <th scope="col" className="px-3.5 py-3">Pengguna</th>
+                  <th scope="col" className="px-3 py-3 whitespace-nowrap">Role</th>
+                  <th scope="col" className="px-3 py-3 whitespace-nowrap">Sumber &amp; Daftar</th>
+                  <th scope="col" className="px-3 py-3 whitespace-nowrap">Persetujuan</th>
+                  <th scope="col" className="px-3 py-3 whitespace-nowrap">Keaktifan</th>
+                  <th scope="col" className="px-3.5 py-3 text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle/30 text-dark">
@@ -514,25 +514,28 @@ export default function KelolaAkunPage() {
                   const isPending = u.registration_status === 'pending'
                   const isApproved = u.registration_status === 'approved'
                   const isRejected = u.registration_status === 'rejected'
+                  const isSelf = u.user_id === currentUser.user_id
 
                   return (
                     <tr
                       key={u.user_id}
-                      className={`hover:bg-surface/60 transition ${
-                        isPending ? 'bg-amber-50/30' : ''
+                      onClick={() => setDetailUser(u)}
+                      title={`Klik baris untuk melihat detail akun ${u.full_name}`}
+                      className={`group/row cursor-pointer transition-colors hover:bg-navy/[0.035] ${
+                        isPending ? 'bg-amber-50/35 hover:bg-amber-50/60' : ''
                       }`}
                     >
                       {/* Kolom Pengguna */}
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
+                      <td className="px-3.5 py-3 max-w-[230px]">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           {u.avatar_url ? (
                             <img
                               src={u.avatar_url}
                               alt={u.full_name}
-                              className="w-10 h-10 rounded-full object-cover border border-border-subtle/50 shrink-0"
+                              className="w-9 h-9 rounded-full object-cover border border-border-subtle/50 shrink-0 transition-transform group-hover/row:scale-105"
                             />
                           ) : (
-                            <div className="w-10 h-10 rounded-full bg-navy/10 text-navy font-bold flex items-center justify-center shrink-0 text-[14px]">
+                            <div className="w-9 h-9 rounded-full bg-navy/10 text-navy font-bold flex items-center justify-center shrink-0 text-[13px] transition-colors group-hover/row:bg-navy group-hover/row:text-white">
                               {u.full_name
                                 .split(' ')
                                 .slice(0, 2)
@@ -541,49 +544,61 @@ export default function KelolaAkunPage() {
                                 .toUpperCase()}
                             </div>
                           )}
-                          <div className="min-w-0">
-                            <div className="font-semibold text-dark truncate flex items-center gap-2">
-                              <span>{u.full_name}</span>
-                              {u.user_id === currentUser.user_id && (
-                                <span className="rounded bg-navy/10 px-1.5 py-0.5 text-[11px] font-bold text-navy">
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-dark truncate flex items-center gap-1.5" title={u.full_name}>
+                              <span className="truncate group-hover/row:text-navy transition-colors">{u.full_name}</span>
+                              {isSelf && (
+                                <span className="shrink-0 rounded bg-navy/10 px-1.5 py-0.5 text-[10.5px] font-bold text-navy">
                                   Anda
                                 </span>
                               )}
                             </div>
-                            <div className="text-[13px] text-muted truncate">{u.email}</div>
+                            <div className="text-[12px] text-muted truncate" title={u.email}>
+                              {u.email}
+                            </div>
+                            {(u.nim || u.jurusan) && (
+                              <div className="text-[11px] text-muted/90 truncate mt-0.5" title={`${u.nim || '-'} • ${u.jurusan || '-'}`}>
+                                {[u.nim, u.jurusan].filter(Boolean).join(' • ')}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
 
                       {/* Kolom Role */}
-                      <td className="px-5 py-4">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-1 rounded-md text-[12px] font-bold ${
-                            u.role === ROLES.TENDIK
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : u.role === ROLES.KADEP
-                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                              : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                          }`}
-                        >
-                          {ROLE_LABEL[u.role] || u.role}
-                        </span>
-                        {canManage(u) && (
-                          <button
-                            type="button"
-                            onClick={() => openRoleModal(u)}
-                            className="ml-1.5 inline-flex items-center justify-center w-7 h-7 rounded-md text-muted hover:text-navy hover:bg-navy/5 align-middle transition cursor-pointer"
-                            title={`Ubah role ${u.full_name}`}
-                            aria-label={`Ubah role ${u.full_name}`}
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-bold ${
+                              u.role === ROLES.TENDIK
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : u.role === ROLES.KADEP
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            }`}
                           >
-                            <Icon name="edit" size={14} />
-                          </button>
-                        )}
+                            {ROLE_LABEL[u.role] || u.role}
+                          </span>
+                          {canManage(u) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                openRoleModal(u)
+                              }}
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-md text-muted hover:text-navy hover:bg-navy/10 active:scale-95 transition cursor-pointer"
+                              title={`Ubah role ${u.full_name}`}
+                              aria-label={`Ubah role ${u.full_name}`}
+                            >
+                              <Icon name="edit" size={13} />
+                            </button>
+                          )}
+                        </div>
                       </td>
 
-                      {/* Kolom Sumber Auth */}
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-1.5 text-[13px]">
+                      {/* Kolom Sumber Auth & Tanggal Daftar */}
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5 text-[12.5px]">
                           {u.auth_provider === 'google' ? (
                             <>
                               <GoogleSmallIcon />
@@ -593,59 +608,74 @@ export default function KelolaAkunPage() {
                             <span className="font-medium text-muted">Lokal</span>
                           )}
                         </div>
-                        <div className="text-[11px] text-muted mt-0.5">
+                        <div className="text-[11px] text-muted mt-0.5" title={`Terdaftar pada ${formatDate(u.created_at)}`}>
                           {formatDate(u.created_at)}
                         </div>
                       </td>
 
                       {/* Kolom Status Persetujuan */}
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-3 whitespace-nowrap">
                         {isPending && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 text-amber-900 px-3 py-1 text-[12px] font-bold">
-                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                            Menunggu Persetujuan
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 text-[11.5px] font-bold"
+                            title="Menunggu verifikasi pendaftaran oleh Tendik"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                            Menunggu
                           </span>
                         )}
                         {isApproved && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 text-[12px] font-bold">
-                            <Icon name="check" size={13} />
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[11.5px] font-bold"
+                            title={u.approved_by_name ? `Disetujui oleh ${u.approved_by_name}` : 'Akun telah disetujui'}
+                          >
+                            <Icon name="check" size={12} />
                             Disetujui
                           </span>
                         )}
                         {isRejected && (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 text-red-800 px-3 py-1 text-[12px] font-bold">
-                            <Icon name="x" size={13} />
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-red-100 text-red-800 px-2.5 py-0.5 text-[11.5px] font-bold"
+                            title={u.rejection_reason ? `Alasan: ${u.rejection_reason}` : 'Pendaftaran ditolak'}
+                          >
+                            <Icon name="x" size={12} />
                             Ditolak
                           </span>
                         )}
                       </td>
 
                       {/* Kolom Status Keaktifan */}
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-3 whitespace-nowrap">
                         {isPending ? (
-                          <span className="text-[13px] text-muted italic">-</span>
+                          <span className="text-[12.5px] text-muted italic">-</span>
                         ) : u.is_frozen ? (
-                          <div className="flex flex-col items-start gap-0.5">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                              <Icon name="clock" size={12} />
+                          <div
+                            className="flex flex-col items-start gap-0.5"
+                            title={u.frozen_reason ? `Alasan beku: ${u.frozen_reason}` : 'Akun sedang dibekukan sementara'}
+                          >
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                              <Icon name="clock" size={11} />
                               Dibekukan
                             </span>
-                            <span className="text-[11px] text-muted">s/d {formatDate(u.frozen_until)}</span>
+                            <span className="text-[10.5px] text-muted">s/d {formatDate(u.frozen_until)}</span>
                           </div>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => handleToggleActive(u)}
-                            disabled={u.user_id === currentUser.user_id}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-semibold transition ${
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleToggleActive(u)
+                            }}
+                            disabled={isSelf}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition active:scale-[0.97] ${
                               u.is_active
-                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200'
-                            } ${u.user_id === currentUser.user_id ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}
+                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/70'
+                                : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200 border border-neutral-200'
+                            } ${isSelf ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}
                             title={
-                              u.user_id === currentUser.user_id
-                                ? 'Tidak dapat mengubah akun Anda sendiri'
-                                : 'Klik untuk mengubah status aktif'
+                              isSelf
+                                ? 'Tidak dapat menonaktifkan akun Anda sendiri'
+                                : `Klik untuk ${u.is_active ? 'menonaktifkan' : 'mengaktifkan'} akun ${u.full_name}`
                             }
                           >
                             <span
@@ -659,50 +689,62 @@ export default function KelolaAkunPage() {
                       </td>
 
                       {/* Kolom Aksi */}
-                      <td className="px-5 py-4 text-right">
-                        <div className="inline-flex items-center gap-2">
+                      <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
                           {isPending ? (
                             <>
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={(e) => {
+                                  e.stopPropagation()
                                   setAcceptModal({ open: true, user: u, role: ROLES.PEMINJAM, loading: false })
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#14532D] hover:bg-[#166534] text-white px-3 py-1.5 text-[13px] font-bold transition shadow-2xs cursor-pointer"
+                                }}
+                                title={`Setujui pendaftaran ${u.full_name}`}
+                                className="inline-flex items-center gap-1 rounded-[8px] bg-[#14532D] hover:bg-[#166534] hover:shadow-xs active:scale-[0.97] text-white px-2.5 py-1.5 text-[12px] font-bold transition cursor-pointer"
                               >
-                                <Icon name="check" size={14} />
+                                <Icon name="check" size={13} />
                                 <span>Setujui</span>
                               </button>
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={(e) => {
+                                  e.stopPropagation()
                                   setDeclineModal({ open: true, user: u, reason: '', loading: false })
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-[8px] border border-danger/40 hover:bg-red-50 text-danger px-3 py-1.5 text-[13px] font-bold transition cursor-pointer"
+                                }}
+                                title={`Tolak pendaftaran ${u.full_name}`}
+                                className="inline-flex items-center gap-1 rounded-[8px] border border-danger/40 hover:bg-red-50 hover:shadow-xs active:scale-[0.97] text-danger px-2.5 py-1.5 text-[12px] font-bold transition cursor-pointer"
                               >
-                                <Icon name="x" size={14} />
+                                <Icon name="x" size={13} />
                                 <span>Tolak</span>
                               </button>
                             </>
                           ) : (
                             <button
                               type="button"
-                              onClick={() => setDetailUser(u)}
-                              className="rounded-[8px] border border-border-subtle/60 px-3 py-1.5 text-[13px] font-semibold text-dark hover:bg-surface transition cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setDetailUser(u)
+                              }}
+                              title={`Lihat & kelola detail akun ${u.full_name}`}
+                              className="inline-flex items-center gap-1 rounded-[8px] border border-border-subtle/70 bg-white px-2.5 py-1.5 text-[12px] font-semibold text-dark hover:border-navy/40 hover:bg-navy/5 hover:text-navy hover:shadow-xs active:scale-[0.97] transition cursor-pointer"
                             >
-                              Detail
+                              <Icon name="search" size={13} />
+                              <span>Detail</span>
                             </button>
                           )}
 
                           {/* Tombol Hapus Akun (khusus Tendik, disembunyikan untuk akun sendiri) */}
-                          {currentUser?.role === ROLES.TENDIK && u.user_id !== currentUser?.user_id && (
+                          {currentUser?.role === ROLES.TENDIK && !isSelf && (
                             <button
                               type="button"
-                              onClick={() => setDeleteModal({ open: true, user: u, loading: false })}
-                              className="inline-flex items-center gap-1.5 rounded-[8px] border border-danger/30 bg-red-50/70 hover:bg-red-100 text-danger px-2.5 py-1.5 text-[13px] font-bold transition cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setDeleteModal({ open: true, user: u, loading: false })
+                              }}
+                              className="inline-flex items-center gap-1 rounded-[8px] border border-danger/30 bg-red-50/70 hover:bg-red-100 hover:shadow-xs active:scale-[0.97] text-danger px-2.5 py-1.5 text-[12px] font-bold transition cursor-pointer"
                               title={`Hapus akun ${u.full_name}`}
                             >
-                              <Icon name="trash" size={14} />
+                              <Icon name="trash" size={13} />
                               <span>Hapus</span>
                             </button>
                           )}
