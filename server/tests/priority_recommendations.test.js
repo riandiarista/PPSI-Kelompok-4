@@ -15,6 +15,7 @@ let kadepId;
 
 let testCategoryId;
 let testItemId;
+let testItem2Id;
 let userAId;
 let userBId;
 let userCId;
@@ -74,9 +75,17 @@ before(async () => {
     `INSERT INTO items (category_id, item_name, availability_status)
      VALUES ($1, $2, 'available')
      RETURNING item_id`,
-    [testCategoryId, `Barang Prioritas Tes ${stamp}`]
+    [testCategoryId, `Barang Prioritas Tes A ${stamp}`]
   );
   testItemId = item.rows[0].item_id;
+
+  const item2 = await db.query(
+    `INSERT INTO items (category_id, item_name, availability_status)
+     VALUES ($1, $2, 'available')
+     RETURNING item_id`,
+    [testCategoryId, `Barang Prioritas Tes B ${stamp}`]
+  );
+  testItem2Id = item2.rows[0].item_id;
 
   // Dapatkan role_id Peminjam
   const roleRes = await db.query("SELECT role_id FROM roles WHERE role_name = 'Peminjam'");
@@ -133,6 +142,9 @@ after(async () => {
   if (createdRequestIds.length > 0) {
     await db.query("DELETE FROM approval_decisions WHERE request_id = ANY($1)", [createdRequestIds]);
     await db.query("DELETE FROM loan_requests WHERE request_id = ANY($1)", [createdRequestIds]);
+  }
+  if (testItem2Id) {
+    await db.query("DELETE FROM items WHERE item_id = $1", [testItem2Id]);
   }
   if (testItemId) {
     await db.query("DELETE FROM items WHERE item_id = $1", [testItemId]);
@@ -210,8 +222,8 @@ describe("Rekomendasi Prioritas Peminjam Khusus Kadep", () => {
     assert.equal(res.status, 200);
 
     const groups = res.body.data.groups;
-    const group1 = groups.find((g) => g.loan_date === targetDate1);
-    const group2 = groups.find((g) => g.loan_date === targetDate2);
+    const group1 = groups.find((g) => g.loan_date === targetDate1 && g.item_id === testItemId);
+    const group2 = groups.find((g) => g.loan_date === targetDate2 && g.item_id === testItemId);
 
     assert.ok(group1, `Grup untuk tanggal ${targetDate1} harus ditemukan`);
     assert.ok(group2, `Grup untuk tanggal ${targetDate2} harus ditemukan`);
@@ -267,7 +279,7 @@ describe("Rekomendasi Prioritas Peminjam Khusus Kadep", () => {
     assert.equal(res.status, 200);
 
     const groups = res.body.data.groups;
-    const groupTie = groups.find((g) => g.loan_date === targetDateTie);
+    const groupTie = groups.find((g) => g.loan_date === targetDateTie && g.item_id === testItemId);
     assert.ok(groupTie, `Grup tie-breaker untuk tanggal ${targetDateTie} harus ditemukan`);
     const testTieItems = groupTie.items.filter((it) => it.item_id === testItemId);
     assert.equal(testTieItems.length, 2);
@@ -328,7 +340,7 @@ describe("Rekomendasi Prioritas Peminjam Khusus Kadep", () => {
     // Ambil pengajuan peringkat ke-2 dari tes sebelumnya
     const targetDateTie = addDays(todayWib(), 12);
     const res = await req(`/api/loans/priority-recommendations?date=${targetDateTie}`, { token: kadepToken });
-    const group = res.body.data.groups.find((g) => g.loan_date === targetDateTie);
+    const group = res.body.data.groups.find((g) => g.loan_date === targetDateTie && g.item_id === testItemId);
     const testItems = group.items.filter((it) => it.item_id === testItemId);
     const secondRankItem = testItems.find((it) => it.borrower_id === userBId);
 
@@ -342,5 +354,65 @@ describe("Rekomendasi Prioritas Peminjam Khusus Kadep", () => {
     });
     assert.equal(approveRes.status, 200, "Kadep harus berhasil menyetujui pengajuan peringkat 2");
     assert.equal(approveRes.body.data.request_status, "approved");
+  });
+
+  test("Kombinasi kesamaan barang (item_id) dan tanggal: barang berbeda di tanggal sama dipisah grupnya dan tidak saling mengalahkan", async () => {
+    const sameDate = addDays(todayWib(), 15);
+
+    // User A (300 poin) meminjam Barang A pada sameDate
+    const reqA_item1 = await db.query(
+      `INSERT INTO loan_requests
+         (borrower_id, item_id, purpose, planned_start_at, planned_end_at, submitted_at, review_queue_date, request_status)
+       VALUES ($1, $2, 'Pakai Barang A (300 pts)', $3::timestamptz, $3::timestamptz + INTERVAL '1 day', NOW() - INTERVAL '1 hour', $4, 'pending')
+       RETURNING request_id`,
+      [userAId, testItemId, `${sameDate}T00:00:00+07:00`, todayWib()]
+    );
+    createdRequestIds.push(reqA_item1.rows[0].request_id);
+
+    // User C (150 poin) juga meminjam Barang A pada sameDate (bersaing dengan User A)
+    const reqC_item1 = await db.query(
+      `INSERT INTO loan_requests
+         (borrower_id, item_id, purpose, planned_start_at, planned_end_at, submitted_at, review_queue_date, request_status)
+       VALUES ($1, $2, 'Pakai Barang A (150 pts)', $3::timestamptz, $3::timestamptz + INTERVAL '1 day', NOW() - INTERVAL '2 hours', $4, 'pending')
+       RETURNING request_id`,
+      [userCId, testItemId, `${sameDate}T00:00:00+07:00`, todayWib()]
+    );
+    createdRequestIds.push(reqC_item1.rows[0].request_id);
+
+    // User B (150 poin) meminjam Barang B (item_id berbeda) pada sameDate yang sama
+    const reqB_item2 = await db.query(
+      `INSERT INTO loan_requests
+         (borrower_id, item_id, purpose, planned_start_at, planned_end_at, submitted_at, review_queue_date, request_status)
+       VALUES ($1, $2, 'Pakai Barang B (150 pts)', $3::timestamptz, $3::timestamptz + INTERVAL '1 day', NOW(), $4, 'pending')
+       RETURNING request_id`,
+      [userBId, testItem2Id, `${sameDate}T00:00:00+07:00`, todayWib()]
+    );
+    createdRequestIds.push(reqB_item2.rows[0].request_id);
+
+    const res = await req(`/api/loans/priority-recommendations?date=${sameDate}`, { token: kadepToken });
+    assert.equal(res.status, 200);
+
+    const groups = res.body.data.groups;
+    const grpItem1 = groups.find((g) => g.item_id === testItemId && g.loan_date === sameDate);
+    const grpItem2 = groups.find((g) => g.item_id === testItem2Id && g.loan_date === sameDate);
+
+    assert.ok(grpItem1, "Grup kombinasi (Barang A, sameDate) harus ada");
+    assert.ok(grpItem2, "Grup kombinasi (Barang B, sameDate) harus terpisah");
+
+    // Di grup Barang A: User A (300) rank #1 Direkomendasikan, User C (150) rank #2 Perlu tinjauan Kadep
+    assert.equal(grpItem1.total_borrowers, 2);
+    assert.equal(grpItem1.items[0].borrower_id, userAId);
+    assert.equal(grpItem1.items[0].rank, 1);
+    assert.equal(grpItem1.items[0].recommendation_status, "Direkomendasikan");
+    assert.equal(grpItem1.items[1].borrower_id, userCId);
+    assert.equal(grpItem1.items[1].rank, 2);
+    assert.equal(grpItem1.items[1].recommendation_status, "Perlu tinjauan Kadep");
+
+    // Di grup Barang B: User B (150) adalah peminjam tunggal untuk barang & tanggal ini -> rank #1 Direkomendasikan!
+    assert.equal(grpItem2.total_borrowers, 1);
+    assert.equal(grpItem2.items[0].borrower_id, userBId);
+    assert.equal(grpItem2.items[0].rank, 1);
+    assert.equal(grpItem2.items[0].recommendation_status, "Direkomendasikan");
+    assert.match(grpItem2.items[0].point_comparison, /barang dan tanggal ini/i);
   });
 });

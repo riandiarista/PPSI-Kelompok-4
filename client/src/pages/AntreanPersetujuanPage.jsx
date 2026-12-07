@@ -575,8 +575,8 @@ export default function AntreanPersetujuanPage() {
                 </span>
               </div>
               <p className="mt-1 text-[#334155] text-[12.5px] leading-relaxed">
-                Pengajuan peminjaman dikelompokkan per <strong>tanggal peminjaman</strong> dan diurutkan dari <strong>total poin tertinggi ke terendah</strong>. 
-                Tie-breaker waktu pengajuan hanya berlaku bila poin sama pada tanggal yang sama. 
+                Pengajuan peminjaman dikelompokkan berdasarkan kombinasi <strong>barang dan tanggal peminjaman yang sama</strong>, lalu diurutkan dari <strong>total poin tertinggi ke terendah</strong>.
+                Tie-breaker waktu pengajuan hanya berlaku bila poin sama pada barang dan tanggal yang sama.
                 Rekomendasi ini bersifat <strong>non-binding</strong>; keputusan akhir persetujuan atau penolakan tetap berada sepenuhnya pada kewenangan Ketua Departemen.
               </p>
             </div>
@@ -630,10 +630,10 @@ export default function AntreanPersetujuanPage() {
             <div className="mt-3 space-y-6">
               {priorityData.groups.map((group) => (
                 <div
-                  key={group.loan_date}
+                  key={group.group_key || `${group.item_id}-${group.loan_date}`}
                   className="rounded-[14px] border border-neutral-200/90 bg-white shadow-xs overflow-hidden"
                 >
-                  {/* Header Grup Tanggal */}
+                  {/* Header Grup Barang & Tanggal */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50/80 px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1E3F70] text-white">
@@ -641,10 +641,10 @@ export default function AntreanPersetujuanPage() {
                       </span>
                       <div>
                         <div className="text-[14px] font-bold text-[#14231F]">
-                          Tanggal Peminjaman: {group.loan_date_formatted}
+                          {group.item_name || 'Barang'} &bull; {group.loan_date_formatted}
                         </div>
                         <div className="text-[11.5px] text-[#71827D]">
-                          Tanggal mulai: {group.loan_date} (WIB)
+                          {group.category_name ? `${group.category_name} • ` : ''}Tanggal mulai: {group.loan_date} (WIB)
                         </div>
                       </div>
                     </div>
@@ -675,7 +675,7 @@ export default function AntreanPersetujuanPage() {
                           <th className="py-2.5 px-3.5 w-16 text-center">Peringkat</th>
                           <th className="py-2.5 px-3.5">Nama Peminjam</th>
                           <th className="py-2.5 px-3.5">Total Poin</th>
-                          <th className="py-2.5 px-3.5">Perbandingan Poin (Tanggal Sama)</th>
+                          <th className="py-2.5 px-3.5">Perbandingan Poin (Barang &amp; Tanggal Sama)</th>
                           <th className="py-2.5 px-3.5">Barang & Jadwal</th>
                           <th className="py-2.5 px-3.5">Keperluan</th>
                           <th className="py-2.5 px-3.5">Status Rekomendasi</th>

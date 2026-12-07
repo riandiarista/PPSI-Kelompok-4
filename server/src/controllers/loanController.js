@@ -76,6 +76,7 @@ export async function getPriorityRecommendations(req, res, next) {
     const result = await loanService.getPriorityRecommendations({
       search: req.query.search,
       date: req.query.date,
+      itemId: req.query.item_id,
     });
     res.json({
       success: true,

@@ -447,20 +447,20 @@ export async function getApprovalQueue({ tab = "queue", actorUserId, now = new D
  *
  * Aturan bisnis:
  * 1. Rekomendasi bersifat NON-BINDING (keputusan akhir tetap di tangan Kadep).
- * 2. Dikelompokkan per tanggal peminjaman (planned_start_at dalam zona waktu WIB).
- * 3. Di dalam setiap tanggal, diurutkan dari total poin kedisiplinan peminjam tertinggi ke terendah.
- * 4. Tie breaker HANYA berlaku bila total poin sama pada tanggal yang sama:
+ * 2. Dikelompokkan berdasarkan kombinasi kesamaan barang (item_id) dan tanggal peminjaman (planned_start_at dalam zona waktu WIB).
+ * 3. Di dalam setiap kelompok (barang + tanggal yang sama), diurutkan dari total poin kedisiplinan peminjam tertinggi ke terendah.
+ * 4. Tie breaker HANYA berlaku bila total poin sama pada barang dan tanggal yang sama:
  *    - Peminjam yang mengajukan lebih dulu (submitted_at ASC, lalu request_id ASC) mendapatkan peringkat lebih tinggi.
  * 5. Menyajikan:
  *    - nama peminjam
  *    - tanggal peminjaman
  *    - total poin peminjam
- *    - peringkat dalam tanggal tersebut
- *    - perbandingan poin antar peminjam di tanggal yang sama
+ *    - peringkat dalam kelompok barang & tanggal tersebut
+ *    - perbandingan poin antar peminjam pada barang & tanggal yang sama
  *    - keperluan peminjaman
  *    - status rekomendasi: 'Direkomendasikan' | 'Perlu tinjauan Kadep'
  */
-export async function getPriorityRecommendations({ search = "", date = "", now = new Date() } = {}) {
+export async function getPriorityRecommendations({ search = "", date = "", itemId = "", now = new Date() } = {}) {
   const query = `
     SELECT
       r.request_id,
@@ -505,7 +505,7 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
     JOIN items i ON i.item_id = r.item_id
     JOIN item_categories c ON c.category_id = i.category_id
     WHERE r.request_status = 'pending'
-    ORDER BY (r.planned_start_at AT TIME ZONE 'Asia/Jakarta')::date ASC, r.submitted_at ASC, r.request_id ASC
+    ORDER BY (r.planned_start_at AT TIME ZONE 'Asia/Jakarta')::date ASC, r.item_id ASC, r.submitted_at ASC, r.request_id ASC
   `;
 
   const { rows } = await db.query(query);
@@ -530,23 +530,42 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
     filteredRows = filteredRows.filter((r) => toDateStringWib(r.planned_start_at) === date);
   }
 
-  // Kelompokkan per tanggal peminjaman (WIB)
-  const dateGroupsMap = new Map();
+  // Filter barang tertentu jika ada
+  const parsedItemId = Number(itemId);
+  if (Number.isInteger(parsedItemId) && parsedItemId > 0) {
+    filteredRows = filteredRows.filter((r) => Number(r.item_id) === parsedItemId);
+  }
+
+  // Kelompokkan berdasarkan kombinasi (item_id, tanggal peminjaman WIB)
+  const itemDateGroupsMap = new Map();
 
   for (const row of filteredRows) {
     const loanDate = toDateStringWib(row.planned_start_at);
-    if (!dateGroupsMap.has(loanDate)) {
-      dateGroupsMap.set(loanDate, []);
+    const groupKey = `${row.item_id}__${loanDate}`;
+    if (!itemDateGroupsMap.has(groupKey)) {
+      itemDateGroupsMap.set(groupKey, {
+        groupKey,
+        itemId: row.item_id,
+        itemName: row.item_name,
+        categoryName: row.category_name,
+        loanDate,
+        rows: [],
+      });
     }
-    dateGroupsMap.get(loanDate).push(row);
+    itemDateGroupsMap.get(groupKey).rows.push(row);
   }
 
   const groups = [];
+  const uniqueDates = new Set();
   let allRankedCount = 0;
 
-  for (const [loanDate, items] of dateGroupsMap.entries()) {
-    // 1. Urutkan: Total poin tertinggi ke terendah.
-    //    Tie breaker HANYA berlaku bila total poin sama pada tanggal yang sama:
+  for (const groupEntry of itemDateGroupsMap.values()) {
+    const { groupKey, itemId: grpItemId, itemName, categoryName, loanDate, rows: items } = groupEntry;
+    uniqueDates.add(loanDate);
+
+    // 1. Urutkan di dalam kelompok (barang + tanggal yang sama):
+    //    Total poin tertinggi ke terendah.
+    //    Tie breaker HANYA berlaku bila total poin sama pada barang & tanggal yang sama:
     //    submitted_at ASC, request_id ASC
     items.sort((a, b) => {
       if (b.total_points !== a.total_points) {
@@ -565,7 +584,7 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
     const sumPoints = items.reduce((acc, it) => acc + it.total_points, 0);
     const avgPoints = Math.round(sumPoints / totalBorrowers);
 
-    // Hitung frekuensi poin untuk mendeteksi apakah tie breaker terjadi pada tanggal ini
+    // Hitung frekuensi poin untuk mendeteksi apakah tie breaker terjadi pada barang & tanggal ini
     const pointFreq = {};
     for (const it of items) {
       pointFreq[it.total_points] = (pointFreq[it.total_points] || 0) + 1;
@@ -582,10 +601,10 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
       const hasApprovedConflict = it.approved_overlaps > 0;
       const hasPendingConflict = it.pending_overlaps > 0;
 
-      // 2. Perbandingan poin antar peminjam di tanggal yang sama
+      // 2. Perbandingan poin antar peminjam pada barang & tanggal yang sama
       let pointComparison = "";
       if (totalBorrowers === 1) {
-        pointComparison = "Peminjam tunggal pada tanggal ini";
+        pointComparison = "Peminjam tunggal untuk barang dan tanggal ini";
       } else if (rank === 1) {
         const nextItem = items[1];
         const pointLead = it.total_points - nextItem.total_points;
@@ -604,7 +623,7 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
         }
       }
 
-      // Daftar perbandingan rekanan di tanggal yang sama
+      // Daftar perbandingan rekanan pada barang & tanggal yang sama
       const peersComparison = items.map((p, pIdx) => ({
         rank: pIdx + 1,
         borrower_name: p.borrower_name,
@@ -626,18 +645,18 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
       } else if (rank === 1 && it.total_points >= 0) {
         recommendationStatus = "Direkomendasikan";
         if (isTieWithOthers) {
-          recommendationReason = `Memiliki poin tertinggi (${it.total_points} poin) bersama peminjam lain, unggul peringkat via tie-breaker waktu pengajuan lebih awal.`;
+          recommendationReason = `Memiliki poin tertinggi (${it.total_points} poin) bersama peminjam lain untuk barang ini, unggul peringkat via tie-breaker waktu pengajuan lebih awal.`;
         } else if (totalBorrowers > 1) {
-          recommendationReason = `Memiliki poin tertinggi (${it.total_points} poin) di antara ${totalBorrowers} peminjam pada tanggal ini.`;
+          recommendationReason = `Memiliki poin tertinggi (${it.total_points} poin) di antara ${totalBorrowers} peminjam pada barang dan tanggal ini.`;
         } else {
-          recommendationReason = `Peminjam tunggal dengan saldo ${it.total_points} poin pada tanggal ini.`;
+          recommendationReason = `Peminjam tunggal untuk barang ini dengan saldo ${it.total_points} poin pada tanggal ini.`;
         }
       } else {
         recommendationStatus = "Perlu tinjauan Kadep";
         if (hasPendingConflict) {
           recommendationReason = `Poin peminjam (${it.total_points} poin) berada di peringkat #${rank} dan memiliki ${it.pending_overlaps} pengajuan pending lain yang beririsan.`;
         } else {
-          recommendationReason = `Poin peminjam (${it.total_points} poin) berada di peringkat #${rank} di bawah peminjam teratas (${items[0].total_points} poin).`;
+          recommendationReason = `Poin peminjam (${it.total_points} poin) berada di peringkat #${rank} di bawah peminjam teratas (${items[0].total_points} poin) untuk barang ini.`;
         }
       }
 
@@ -672,7 +691,7 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
         loan_date_formatted: formatTanggalWib(it.planned_start_at),
         tie_breaker_applied: isTieWithOthers,
         tie_breaker_note: isTieWithOthers
-          ? `Poin sama (${it.total_points} poin). Tie breaker menggunakan waktu pengajuan (${formatDateTimeWib(it.submitted_at)}).`
+          ? `Poin sama (${it.total_points} poin) pada barang dan tanggal yang sama. Tie breaker menggunakan waktu pengajuan (${formatDateTimeWib(it.submitted_at)}).`
           : null,
         point_comparison: pointComparison,
         diff_from_top: it.total_points - maxPoints,
@@ -683,6 +702,10 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
     });
 
     groups.push({
+      group_key: groupKey,
+      item_id: grpItemId,
+      item_name: itemName,
+      category_name: categoryName,
       loan_date: loanDate,
       loan_date_formatted: formatTanggalWib(items[0].planned_start_at),
       total_borrowers: totalBorrowers,
@@ -697,7 +720,8 @@ export async function getPriorityRecommendations({ search = "", date = "", now =
   return {
     disclaimer: "Rekomendasi prioritas ini bersifat non-binding (tidak mengikat). Keputusan akhir persetujuan atau penolakan tetap berada sepenuhnya pada kewenangan Ketua Departemen.",
     is_non_binding: true,
-    total_dates: groups.length,
+    total_dates: uniqueDates.size,
+    total_groups: groups.length,
     total_requests: allRankedCount,
     today: todayWib(now),
     groups,
