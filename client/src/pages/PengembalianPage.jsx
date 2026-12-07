@@ -12,6 +12,23 @@ function formatDateTime(isoStr) {
   } catch { return isoStr }
 }
 
+// Date → nilai input datetime-local ("YYYY-MM-DDTHH:mm", 24 jam, zona waktu lokal browser).
+// Jangan pakai toISOString().slice(0, 16): itu jam UTC dan membuat input bergeser −7 jam di WIB.
+function toLocalInputValue(date) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+// Nilai input datetime-local (waktu lokal) → ISO UTC untuk dikirim ke server. '' / tidak valid → null.
+function localInputToIso(value) {
+  if (!value) return null
+  const [datePart, timePart = '00:00'] = value.split('T')
+  const [y, m, d] = datePart.split('-').map(Number)
+  const [hh, mm] = timePart.split(':').map(Number)
+  const date = new Date(y, m - 1, d, hh, mm, 0, 0)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 // Kondisi pengembalian
 const RETURN_CONDITIONS = [
   {
@@ -79,7 +96,7 @@ export default function PengembalianPage() {
     open: false, item: null, loading: false,
     condition: '',  // 'good' | 'minor_damage' | 'major_damage'
     notes: '',
-    returnedAt: '', // ISO string (opsional, default: now)
+    returnedAt: '', // nilai input datetime-local, waktu lokal "YYYY-MM-DDTHH:mm" (opsional, default: now)
     preview: null,  // data pratinjau poin
     previewLoading: false,
     previewError: '',
@@ -128,7 +145,8 @@ export default function PengembalianPage() {
     setReturnModal((prev) => ({ ...prev, previewLoading: true, preview: null, previewError: '' }))
     try {
       const qs = new URLSearchParams({ return_condition: condition })
-      if (returnedAt) qs.set('returned_at', returnedAt)
+      const returnedAtIso = localInputToIso(returnedAt)
+      if (returnedAtIso) qs.set('returned_at', returnedAtIso)
       const res = await api(`/handover/returns/${item.loan_id}/preview?${qs.toString()}`)
       setReturnModal((prev) => ({ ...prev, preview: res.data, previewLoading: false, previewError: '' }))
     } catch (err) {
@@ -168,7 +186,8 @@ export default function PengembalianPage() {
     setReturnModal((prev) => ({ ...prev, loading: true }))
     try {
       const body = { return_condition: condition, notes }
-      if (returnedAt) body.returned_at = returnedAt
+      const returnedAtIso = localInputToIso(returnedAt)
+      if (returnedAtIso) body.returned_at = returnedAtIso
       const res = await api(`/handover/returns/${item.loan_id}/confirm`, {
         method: 'POST', body,
       })
@@ -427,10 +446,30 @@ export default function PengembalianPage() {
                 </label>
                 <input
                   type="datetime-local"
-                  value={returnModal.returnedAt ? returnModal.returnedAt.slice(0, 16) : ''}
-                  onChange={(e) => handleReturnedAtChange(e.target.value ? new Date(e.target.value).toISOString() : '')}
+                  value={returnModal.returnedAt}
+                  max={toLocalInputValue(new Date())}
+                  onChange={(e) => handleReturnedAtChange(e.target.value)}
                   className="w-full rounded-[10px] border border-neutral-300 px-3 py-2 text-[13px] text-[#14231F] focus:border-[#1E3F70] focus:outline-none focus:ring-2 focus:ring-[#1E3F70]/15"
                 />
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] text-[#71827D]">
+                  <span>
+                    Dicatat sebagai:{' '}
+                    <span className="font-semibold text-[#14231F]">
+                      {returnModal.returnedAt
+                        ? formatDateTime(localInputToIso(returnModal.returnedAt))
+                        : 'saat dikonfirmasi (sekarang)'}
+                    </span>
+                  </span>
+                  {returnModal.returnedAt && (
+                    <button
+                      type="button"
+                      onClick={() => handleReturnedAtChange('')}
+                      className="font-semibold text-[#1E3F70] hover:underline cursor-pointer"
+                    >
+                      Gunakan waktu sekarang
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Pilih Kondisi */}

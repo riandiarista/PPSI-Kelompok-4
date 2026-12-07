@@ -306,7 +306,7 @@ export default function SerahTerimaPage() {
                       {/* Jatuh Tempo */}
                       <td className="px-3.5 py-3.5 align-top">
                         <div className={`font-medium ${isExpired ? 'text-red-600' : 'text-[#14231F]'}`}>
-                          {formatTanggal(String(item.planned_end_at).slice(0, 10))}
+                          {item.due_at ? formatDateTime(item.due_at) : formatTanggal(String(item.planned_end_at).slice(0, 10))}
                         </div>
                         <div className="text-[11px] text-[#71827D]">
                           Disetujui: {formatDateTime(item.approved_at)}
@@ -387,7 +387,7 @@ export default function SerahTerimaPage() {
                 ['Barang', `${confirmModal.item.item_name} — ${confirmModal.item.category_name}`],
                 ['Jadwal', formatRentang(confirmModal.item.planned_start_at, confirmModal.item.planned_end_at)],
                 ['Durasi', `${confirmModal.item.duration_days} hari`],
-                ['Jatuh Tempo', formatTanggal(String(confirmModal.item.planned_end_at).slice(0, 10))],
+                ['Jatuh Tempo', confirmModal.item.due_at ? formatDateTime(confirmModal.item.due_at) : formatTanggal(String(confirmModal.item.planned_end_at).slice(0, 10))],
                 ['Keperluan', confirmModal.item.purpose],
               ].map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-4 border-b border-neutral-200/70 pb-2 last:border-0 last:pb-0">

@@ -334,7 +334,7 @@ export default function KelolaAkunPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 max-w-[1200px] pb-12">
+    <div className="flex flex-col gap-6 w-full min-w-0 pb-12">
       {/* Toast Notification */}
       {toast.show && (
         <div
@@ -465,7 +465,7 @@ export default function KelolaAkunPage() {
       </div>
 
       {/* Tabel Data Akun Pengguna */}
-      <div className="overflow-hidden rounded-[14px] border border-border-subtle/60 bg-white shadow-xs">
+      <div className="w-full min-w-0 overflow-hidden rounded-[14px] border border-border-subtle/60 bg-white shadow-xs">
         {loading ? (
           <div className="flex items-center justify-center py-20 text-[14px] text-muted">
             <Icon name="refresh" className="animate-spin mr-2" size={20} />
@@ -526,7 +526,7 @@ export default function KelolaAkunPage() {
                       }`}
                     >
                       {/* Kolom Pengguna */}
-                      <td className="px-3.5 py-3 max-w-[230px]">
+                      <td className="px-3.5 py-3 min-w-[200px] max-w-[240px] xl:max-w-[320px] 2xl:max-w-[440px]">
                         <div className="flex items-center gap-2.5 min-w-0">
                           {u.avatar_url ? (
                             <img

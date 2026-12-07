@@ -10,7 +10,7 @@
  */
 
 import db from "../config/db.js";
-import { WIB_OFFSET } from "../constants/loanRules.js";
+import { WIB_OFFSET, dueAtFromPlannedEnd } from "../constants/loanRules.js";
 
 function httpError(status, message, extra = {}) {
   const err = new Error(message);
@@ -65,9 +65,12 @@ export async function getApprovedPendingHandover({ now = new Date() } = {}) {
   const nowMs = now.getTime();
   return rows.map((r) => {
     const startMs = new Date(r.planned_start_at).getTime();
-    const endMs   = new Date(r.planned_end_at).getTime();
+    // Serah terima hanya bisa sampai batas pengembalian (Hari H 16:00 WIB)
+    const dueAt   = dueAtFromPlannedEnd(r.planned_end_at);
+    const endMs   = dueAt.getTime();
     return {
       ...r,
+      due_at:       dueAt.toISOString(),
       is_started:   startMs <= nowMs && endMs > nowMs,
       is_not_started: startMs > nowMs,
       is_expired:   endMs <= nowMs,
@@ -160,15 +163,16 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", n
       throw httpError(409, "Barang masih memiliki transaksi peminjaman aktif yang belum dikembalikan");
     }
 
-    // due_at = planned_end_at dari pengajuan (batas akhir sesuai jadwal persetujuan)
-    const dueAt = new Date(loan.planned_end_at);
+    // due_at = hari terakhir peminjaman (Hari H) pukul 16:00 WIB.
+    // planned_end_at eksklusif (00:00 hari berikutnya), jadi tidak boleh disalin mentah.
+    const dueAt = dueAtFromPlannedEnd(loan.planned_end_at);
     const handoverAt = now;
 
     // Validasi: due_at harus setelah handover_at
     if (dueAt.getTime() <= handoverAt.getTime()) {
       throw httpError(
         409,
-        "Jatuh tempo sudah terlewat. Tidak dapat mencatat serah terima untuk pengajuan yang sudah kedaluwarsa."
+        "Batas pengembalian (Hari H pukul 16.00 WIB) sudah terlewat. Tidak dapat mencatat serah terima untuk pengajuan yang sudah kedaluwarsa."
       );
     }
 
