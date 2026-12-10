@@ -152,6 +152,13 @@ test("#47 Tendik menetapkan role saat menyetujui pendaftaran Google", async () =
   });
   assert.equal(early.status, 400);
 
+  // Pendaftar wajib melengkapi profil sebelum dapat disetujui
+  const complete = await req("/api/auth/complete-profile", {
+    method: "POST",
+    body: { profile_token: reg.data.data.profile_token, full_name: "Staf Baru", nim: "000", jurusan: "Staf" },
+  });
+  assert.equal(complete.status, 200);
+
   const accept = await req(`/api/admin/users/${userId}/accept`, {
     method: "POST", token: tendikToken, body: { role: "Kadep" },
   });

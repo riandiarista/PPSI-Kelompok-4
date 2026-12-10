@@ -2,6 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import app from "../src/app.js";
 import db from "../src/config/db.js";
+import { lateHandoverDueAt } from "../src/services/handoverService.js";
 
 let server;
 let baseUrl;
@@ -194,4 +195,138 @@ test("Serah-terima memvalidasi inventaris dan pengembalian menyinkronkan histori
   assert.equal(state.rows[0].item_condition, "minor_damage");
   assert.equal(state.rows[0].return_condition, "minor_damage");
   assert.equal(state.rows[0].notes, "Tes kondisi");
+});
+
+test("Serah terima paling cepat H-1, ditolak bila ada jadwal lain sebelumnya, dan pengajuan kedaluwarsa dapat dibatalkan", async () => {
+  const item = await db.query(
+    `INSERT INTO items (category_id, item_name, availability_status)
+     VALUES ($1, $2, 'available') RETURNING item_id`,
+    [categoryId, `Barang H-1 Tes ${Date.now()}`]
+  );
+  const h1ItemId = item.rows[0].item_id;
+  let h1LoanId = null;
+
+  const insertApproved = async (startSql, endSql) => {
+    const { rows } = await db.query(
+      `INSERT INTO loan_requests
+         (borrower_id, item_id, purpose, planned_start_at, planned_end_at, request_status)
+       VALUES ($1, $2, 'Tes H-1', ${startSql}, ${endSql}, 'approved')
+       RETURNING request_id`,
+      [peminjamId, h1ItemId]
+    );
+    return rows[0].request_id;
+  };
+  const confirm = (id) => req(`/api/handover/${id}/confirm`, { method: "POST", token: tendikToken, body: {} });
+
+  try {
+    // Lebih dari H-1 sebelum mulai -> ditolak
+    const farId = await insertApproved("NOW() + INTERVAL '3 days'", "NOW() + INTERVAL '4 days'");
+    const far = await confirm(farId);
+    assert.equal(far.status, 409);
+    assert.match(far.body.message, /paling cepat/i);
+
+    // H-1, tapi barang masih dijadwalkan untuk peminjaman lain sebelumnya -> ditolak
+    const priorId = await insertApproved("NOW() - INTERVAL '1 hour'", "NOW() + INTERVAL '6 hours'");
+    const earlyId = await insertApproved("NOW() + INTERVAL '12 hours'", "NOW() + INTERVAL '36 hours'");
+    const list = await req("/api/handover/pending", { token: tendikToken });
+    const earlyRow = list.body.data.find((r) => r.request_id === earlyId);
+    assert.equal(earlyRow.is_early_window, true);
+    assert.equal(earlyRow.can_handover, false);
+    const blocked = await confirm(earlyId);
+    assert.equal(blocked.status, 409);
+    assert.match(blocked.body.message, /peminjaman lain/i);
+
+    // Jadwal sebelumnya batal -> H-1 boleh, jatuh tempo tidak bergeser
+    await db.query("UPDATE loan_requests SET request_status = 'cancelled' WHERE request_id = $1", [priorId]);
+    const early = await confirm(earlyId);
+    assert.equal(early.status, 201);
+    h1LoanId = early.body.data.loan_id;
+    assert.equal(new Date(early.body.data.due_at).toISOString(), earlyRow.due_at);
+
+    // Batalkan pengajuan: belum lewat -> ditolak; sudah lewat -> dibatalkan
+    const notYet = await req(`/api/handover/${farId}/cancel-expired`, { method: "POST", token: tendikToken, body: {} });
+    assert.equal(notYet.status, 409);
+
+    const expiredId = await insertApproved("NOW() - INTERVAL '4 days'", "NOW() - INTERVAL '3 days'");
+    const cancelled = await req(`/api/handover/${expiredId}/cancel-expired`, {
+      method: "POST",
+      token: tendikToken,
+      body: { reason: "Peminjam tidak datang" },
+    });
+    assert.equal(cancelled.status, 200);
+    const { rows } = await db.query("SELECT request_status FROM loan_requests WHERE request_id = $1", [expiredId]);
+    assert.equal(rows[0].request_status, "cancelled");
+  } finally {
+    if (h1LoanId) await db.query("DELETE FROM loan_transactions WHERE loan_id = $1", [h1LoanId]);
+    await db.query("DELETE FROM loan_requests WHERE item_id = $1", [h1ItemId]);
+  }
+});
+
+test("lateHandoverDueAt: durasi asli dihitung dari hari serah terima (WIB)", () => {
+  // Jadwal 3 hari (24-26 Nov), diserahkan 10 Des 09:00 WIB -> jatuh tempo 12 Des 16:00 WIB
+  const start = "2026-11-23T17:00:00Z"; // 24 Nov 00:00 WIB
+  const end = "2026-11-26T17:00:00Z";   // 27 Nov 00:00 WIB (eksklusif)
+  assert.equal(
+    lateHandoverDueAt(start, end, new Date("2026-12-10T02:00:00Z")).toISOString(),
+    "2026-12-12T09:00:00.000Z"
+  );
+  // Jadwal 1 hari, diserahkan 10 Des 17:00 WIB (lewat 16:00) -> besok 16:00 WIB
+  assert.equal(
+    lateHandoverDueAt("2026-11-30T17:00:00Z", "2026-12-01T17:00:00Z", new Date("2026-12-10T10:00:00Z")).toISOString(),
+    "2026-12-11T09:00:00.000Z"
+  );
+});
+
+test("Serah terima terlambat: wajib late_handover, jatuh tempo baru, ditolak bila bentrok jadwal", async () => {
+  const item = await db.query(
+    `INSERT INTO items (category_id, item_name, availability_status)
+     VALUES ($1, $2, 'available') RETURNING item_id`,
+    [categoryId, `Barang Telat Tes ${Date.now()}`]
+  );
+  const lateItemId = item.rows[0].item_id;
+  let lateLoanId = null;
+  const insertApproved = async (startSql, endSql) => {
+    const { rows } = await db.query(
+      `INSERT INTO loan_requests
+         (borrower_id, item_id, purpose, planned_start_at, planned_end_at, request_status)
+       VALUES ($1, $2, 'Tes telat', ${startSql}, ${endSql}, 'approved')
+       RETURNING request_id`,
+      [peminjamId, lateItemId]
+    );
+    return rows[0].request_id;
+  };
+
+  try {
+    const lateId = await insertApproved("NOW() - INTERVAL '5 days'", "NOW() - INTERVAL '3 days'");
+
+    // Tanpa late_handover -> ditolak
+    const plain = await req(`/api/handover/${lateId}/confirm`, { method: "POST", token: tendikToken, body: {} });
+    assert.equal(plain.status, 409);
+
+    // Ada jadwal lain dalam rentang jatuh tempo baru -> ditolak
+    const otherId = await insertApproved("NOW() + INTERVAL '2 hours'", "NOW() + INTERVAL '1 day'");
+    const clash = await req(`/api/handover/${lateId}/confirm`, {
+      method: "POST", token: tendikToken, body: { late_handover: true },
+    });
+    assert.equal(clash.status, 409);
+    assert.match(clash.body.message, /peminjaman lain/i);
+
+    // Jadwal lain batal -> serah terima terlambat berhasil dengan jatuh tempo baru
+    await db.query("UPDATE loan_requests SET request_status = 'cancelled' WHERE request_id = $1", [otherId]);
+    const list = await req("/api/handover/pending", { token: tendikToken });
+    const row = list.body.data.find((r) => r.request_id === lateId);
+    assert.ok(row.late_due_at);
+
+    const ok = await req(`/api/handover/${lateId}/confirm`, {
+      method: "POST", token: tendikToken, body: { late_handover: true, handover_note: "Datang terlambat" },
+    });
+    assert.equal(ok.status, 201);
+    lateLoanId = ok.body.data.loan_id;
+    assert.equal(ok.body.data.late_handover, true);
+    assert.ok(new Date(ok.body.data.due_at).getTime() > Date.now());
+    assert.equal(new Date(ok.body.data.due_at).toISOString(), row.late_due_at);
+  } finally {
+    if (lateLoanId) await db.query("DELETE FROM loan_transactions WHERE loan_id = $1", [lateLoanId]);
+    await db.query("DELETE FROM loan_requests WHERE item_id = $1", [lateItemId]);
+  }
 });

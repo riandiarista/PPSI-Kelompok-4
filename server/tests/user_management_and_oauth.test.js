@@ -96,6 +96,39 @@ test("Skenario B: Peminjam mendaftar menggunakan Google (status Pending)", async
   assert.equal(regRes.status, 201, "Pendaftaran baru Google harus menghasilkan 201");
   assert.equal(regRes.data.data.registration_status, "pending");
   assert.equal(regRes.data.data.user.role, "Peminjam");
+  assert.equal(regRes.data.data.profile_incomplete, true, "Akun baru wajib melengkapi profil");
+  assert.ok(regRes.data.data.profile_token);
+  const userId = regRes.data.data.user.user_id;
+
+  // Selama profil belum lengkap, akun tidak muncul di Kelola Akun Tendik
+  const tendikToken = await getAuthToken("tendik@demo.test");
+  const listBefore = await req(`/api/admin/users?search=${encodeURIComponent(googleEmail)}`, {
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(listBefore.data.data.some((u) => u.user_id === userId), false);
+
+  // Token profil tidak boleh dipakai sebagai token login
+  const misuse = await req("/api/auth/me", {
+    headers: { Authorization: `Bearer ${regRes.data.data.profile_token}` },
+  });
+  assert.equal(misuse.status, 401);
+
+  // Lengkapi profil
+  const completeRes = await req("/api/auth/complete-profile", {
+    method: "POST",
+    body: {
+      profile_token: regRes.data.data.profile_token,
+      full_name: "Budi Google Student",
+      nim: "21000001",
+      jurusan: "Pendidikan Bahasa Inggris",
+    },
+  });
+  assert.equal(completeRes.status, 200);
+
+  const listAfter = await req(`/api/admin/users?search=${encodeURIComponent(googleEmail)}`, {
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(listAfter.data.data.some((u) => u.user_id === userId), true);
 
   // Saat mencoba login ulang sebelum disetujui, harus ditolak dengan status Pending
   const retryRes = await req("/api/auth/google", {
@@ -126,6 +159,23 @@ test("Skenario C: Tendik menyetujui pendaftaran Google (Accept)", async () => {
     body: { credential: `dev-mock:${mockPayload}` },
   });
   const userId = regRes.data.data.user.user_id;
+
+  // Profil belum lengkap -> belum bisa disetujui
+  const earlyApprove = await req(`/api/admin/users/${userId}/accept`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(earlyApprove.status, 400);
+
+  await req("/api/auth/complete-profile", {
+    method: "POST",
+    body: {
+      profile_token: regRes.data.data.profile_token,
+      full_name: "Ahmad Calon Peminjam",
+      nim: "21000002",
+      jurusan: "Pendidikan Bahasa Inggris",
+    },
+  });
 
   // 2. Tendik menyetujui (Accept)
   const approveRes = await req(`/api/admin/users/${userId}/accept`, {
@@ -301,15 +351,15 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
     [activeLoanRequestId]
   );
 
-  // 5. Hapus akun yang transaksinya sudah selesai -> harus berhasil (200 OK)
-  // Karena user memiliki riwayat transaksi selesai di loan_requests, sistem menerapkan soft-delete
+  // 5. Hapus akun yang sudah punya riwayat peminjaman -> tidak dihapus, tapi dinonaktifkan
   const successDelRes = await req(`/api/admin/users/${targetUserId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${tendikToken}` },
   });
-  assert.equal(successDelRes.status, 200, "Penghapusan akun harus sukses 200");
+  assert.equal(successDelRes.status, 200, "Permintaan hapus harus sukses 200");
   assert.equal(successDelRes.data.success, true);
-  assert.equal(successDelRes.data.data.method, "soft_delete");
+  assert.equal(successDelRes.data.data.method, "deactivated");
+  assert.match(successDelRes.data.message, /dinonaktifkan/i);
 
   // 6. Verifikasi integritas:
   // - Data riwayat peminjaman tetap ada di database
@@ -319,25 +369,30 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   );
   assert.equal(verifyLoan.length, 1, "Histori transaksi tetap utuh");
 
-  // - Akun tidak muncul lagi di daftar pengguna admin
+  // - Akun tetap tampil di daftar dengan status nonaktif
   const userListRes = await req("/api/admin/users", {
     headers: { Authorization: `Bearer ${tendikToken}` },
   });
-  const foundInList = userListRes.data?.data?.some((u) => u.user_id === targetUserId);
-  assert.equal(foundInList, false, "Pengguna yang dihapus tidak boleh muncul di daftar");
+  const listed = userListRes.data?.data?.find((u) => u.user_id === targetUserId);
+  assert.ok(listed, "Akun yang dinonaktifkan tetap tampil di daftar");
+  assert.equal(listed.is_active, false);
 
-  // - Detail pengguna di GET /api/admin/users/:id mengembalikan 404
-  const detailRes = await req(`/api/admin/users/${targetUserId}`, {
-    headers: { Authorization: `Bearer ${tendikToken}` },
-  });
-  assert.equal(detailRes.status, 404, "Detail pengguna yang dihapus harus 404");
-
-  // - Akun yang dihapus tidak dapat login
+  // - Akun nonaktif tidak dapat login
   const loginDelRes = await req("/api/auth/login", {
     method: "POST",
     body: { email: testEmail, password: "passwordAman123" },
   });
-  assert.equal(loginDelRes.status, 403, "Akun yang dihapus tidak boleh bisa login");
+  assert.equal(loginDelRes.status, 403, "Akun nonaktif tidak boleh bisa login");
+
+  // - Menghapus lagi akun yang sudah nonaktif -> 409
+  const againRes = await req(`/api/admin/users/${targetUserId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(againRes.status, 409);
+
+  // Bersihkan data uji
+  await db.query("DELETE FROM loan_requests WHERE request_id = $1", [activeLoanRequestId]);
 
   // 7. Pengujian hard-delete untuk akun tanpa riwayat sama sekali
   const cleanEmail = `clean.del.${Date.now()}@test.test`;
@@ -360,6 +415,29 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   });
   assert.equal(aliasDelRes.status, 200, "Penghapusan lewat alias /api/users/:id harus sukses 200");
   assert.equal(aliasDelRes.data.data.method, "hard_delete");
+
+  // 8. Akun yang sudah login & mengubah profil, tapi belum pernah meminjam -> tetap hard delete
+  const selfEmail = `self.act.${Date.now()}@test.test`;
+  const selfUserRes = await req("/api/admin/users", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+    body: { full_name: "User Ubah Profil", email: selfEmail, password: "passwordAman123", role: "Peminjam" },
+  });
+  const selfUserId = selfUserRes.data.data.user_id;
+  const selfToken = await getAuthToken(selfEmail, "passwordAman123");
+  const profileRes = await req("/api/profile", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${selfToken}` },
+    body: { full_name: "User Ubah Profil 2", nim: "123", jurusan: "Uji" },
+  });
+  assert.equal(profileRes.status, 200);
+
+  const selfDel = await req(`/api/admin/users/${selfUserId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${tendikToken}` },
+  });
+  assert.equal(selfDel.status, 200);
+  assert.equal(selfDel.data.data.method, "hard_delete");
 });
 
 

@@ -907,10 +907,11 @@ router.delete("/users/:id", async (req, res) => {
     }
 
     // 5. Penanganan Relasi Database:
-    // Periksa apakah pengguna memiliki riwayat transaksi yang sudah selesai atau relasi penting lainnya.
-    // Jika ada, lakukan soft-delete (isi deleted_at & is_active = false) agar histori transaksi
-    // peminjaman, pengembalian, dan laporan tidak rusak.
-    // Jika tidak ada riwayat transaksi sama sekali, hapus secara permanen (hard-delete).
+    // - Akun yang pernah terlibat peminjaman (sebagai peminjam maupun petugas), punya
+    //   riwayat poin/reward, atau tercatat sebagai pelaku di audit_logs TIDAK dihapus,
+    //   melainkan dinonaktifkan agar riwayat & laporan tetap utuh.
+    // - Akun tanpa riwayat tersebut (mis. baru daftar, disetujui/ditolak, belum pernah
+    //   meminjam) dihapus permanen.
     const { rows: historyRows } = await db.query(
       `SELECT 1 FROM (
          SELECT borrower_id AS uid FROM loan_requests WHERE borrower_id = $1
@@ -924,38 +925,53 @@ router.delete("/users/:id", async (req, res) => {
          SELECT user_id AS uid FROM point_transactions WHERE user_id = $1
          UNION ALL
          SELECT user_id AS uid FROM reward_awards WHERE user_id = $1
+         UNION ALL
+         SELECT actor_user_id AS uid FROM audit_logs WHERE actor_user_id = $1
        ) t LIMIT 1`,
       [id]
     );
 
-    const hasHistory = historyRows.length > 0;
+    let method = historyRows.length > 0 ? "deactivated" : "hard_delete";
 
-    if (hasHistory) {
-      await db.query(
-        `UPDATE users
-            SET deleted_at = NOW(),
-                is_active = FALSE,
-                updated_at = NOW()
-          WHERE user_id = $1`,
-        [id]
-      );
-    } else {
-      await db.query("DELETE FROM users WHERE user_id = $1", [id]);
+    if (method === "hard_delete") {
+      try {
+        await db.query("DELETE FROM users WHERE user_id = $1", [id]);
+      } catch (err) {
+        // Masih ada relasi lain yang melindungi data (FK / audit_logs append-only):
+        // jangan gagal, nonaktifkan saja.
+        if (err.code !== "23503" && !/append-only/i.test(err.message || "")) throw err;
+        method = "deactivated";
+      }
     }
 
-    // 6. Catat aktivitas penghapusan ke audit_logs
+    if (method === "deactivated") {
+      if (!targetUser.is_active) {
+        return res.status(409).json({
+          success: false,
+          message: `Akun ${targetUser.full_name} memiliki riwayat peminjaman/aktivitas sehingga tidak dapat dihapus, dan saat ini sudah nonaktif.`,
+        });
+      }
+      await db.query(
+        `UPDATE users SET is_active = FALSE, updated_at = NOW() WHERE user_id = $1`,
+        [id]
+      );
+    }
+
+    // 6. Catat aktivitas ke audit_logs
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
-       VALUES ($1, 'delete_user', 'user', $2, $3)`,
+       VALUES ($1, $2, 'user', $3, $4)`,
       [
         req.user.user_id,
+        method === "deactivated" ? "deactivate_user" : "delete_user",
         id,
         JSON.stringify({
           deleted_user_id: id,
           deleted_user_name: targetUser.full_name,
           deleted_user_email: targetUser.email,
           role: targetUser.role,
-          method: hasHistory ? "soft_delete" : "hard_delete",
+          method,
+          reason: method === "deactivated" ? "Akun memiliki riwayat, dinonaktifkan sebagai pengganti hapus" : undefined,
           deleted_by: req.user.full_name,
         }),
       ]
@@ -963,12 +979,15 @@ router.delete("/users/:id", async (req, res) => {
 
     res.json({
       success: true,
-      message: `Akun pengguna ${targetUser.full_name} (${targetUser.email}) berhasil dihapus`,
+      message:
+        method === "deactivated"
+          ? `Akun ${targetUser.full_name} (${targetUser.email}) memiliki riwayat peminjaman/aktivitas sehingga tidak dihapus, melainkan dinonaktifkan.`
+          : `Akun pengguna ${targetUser.full_name} (${targetUser.email}) berhasil dihapus permanen`,
       data: {
         user_id: id,
         full_name: targetUser.full_name,
         email: targetUser.email,
-        method: hasHistory ? "soft_delete" : "hard_delete",
+        method,
       },
     });
   } catch (err) {

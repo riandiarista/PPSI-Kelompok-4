@@ -397,13 +397,15 @@ router.post("/google", async (req, res) => {
       [newUser.user_id]
     );
 
-    // Catat log pendaftaran Google
+    // Catat log pendaftaran Google. Pelaku dikosongkan (self_action) agar log
+    // tidak menghalangi penghapusan akun yang belum pernah meminjam.
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
-       VALUES ($1, 'google_registration', 'user', $1, $2)`,
+       VALUES (NULL, 'google_registration', 'user', $1, $2)`,
       [
         newUser.user_id,
         JSON.stringify({
+          self_action: true,
           email: newUser.email,
           full_name: newUser.full_name,
           google_id: googleUser.sub,
@@ -493,8 +495,8 @@ router.post("/complete-profile", async (req, res) => {
 
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
-     VALUES ($1, 'complete_registration_profile', 'user', $1, $2)`,
-    [payload.user_id, JSON.stringify({ email: rows[0].email, nim, jurusan })]
+     VALUES (NULL, 'complete_registration_profile', 'user', $1, $2)`,
+    [payload.user_id, JSON.stringify({ self_action: true, email: rows[0].email, nim, jurusan })]
   );
 
   res.json({

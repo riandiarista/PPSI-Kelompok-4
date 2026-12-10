@@ -98,7 +98,11 @@ export async function getAuditLogs(query = {}) {
   const countResult = await db.query(
     `SELECT COUNT(*)::int AS total
        FROM audit_logs al
-       LEFT JOIN users u ON u.user_id = al.actor_user_id
+       LEFT JOIN users u ON u.user_id = COALESCE(
+         al.actor_user_id,
+         -- Tindakan atas akun sendiri dicatat tanpa pelaku; tampilkan pemilik akunnya
+         CASE WHEN al.entity_type = 'user' AND al.details->>'self_action' = 'true' THEN al.entity_id END
+       )
        ${whereClause}`,
     params
   );
@@ -112,7 +116,11 @@ export async function getAuditLogs(query = {}) {
             u.full_name AS actor_name, u.email AS actor_email,
             r.role_name AS actor_role
        FROM audit_logs al
-       LEFT JOIN users u ON u.user_id = al.actor_user_id
+       LEFT JOIN users u ON u.user_id = COALESCE(
+         al.actor_user_id,
+         -- Tindakan atas akun sendiri dicatat tanpa pelaku; tampilkan pemilik akunnya
+         CASE WHEN al.entity_type = 'user' AND al.details->>'self_action' = 'true' THEN al.entity_id END
+       )
        LEFT JOIN roles r ON r.role_id = u.role_id
        ${whereClause}
       ORDER BY ${sortColumns[sortBy]} ${sortOrder.toUpperCase()} NULLS LAST,

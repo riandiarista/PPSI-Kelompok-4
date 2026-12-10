@@ -4,6 +4,7 @@
  * Rute:
  *   GET  /api/handover/pending               → daftar pengajuan disetujui (siap serah terima)
  *   POST /api/handover/:requestId/confirm    → catat serah terima (UC-13)
+ *   POST /api/handover/:requestId/cancel-expired → batalkan pengajuan yang waktunya lewat
  *   GET  /api/handover/active               → daftar barang sedang dipinjam
  *   GET  /api/handover/returns/:loanId/preview → pratinjau poin pengembalian
  *   POST /api/handover/returns/:loanId/confirm  → konfirmasi pengembalian (UC-14)
@@ -33,6 +34,13 @@ router.post(
   "/:requestId/confirm",
   authorize(...ACCESS.serahTerimaBarang),
   handoverController.confirmHandover
+);
+
+// Batalkan pengajuan disetujui yang waktunya sudah lewat sebelum diserahterimakan
+router.post(
+  "/:requestId/cancel-expired",
+  authorize(...ACCESS.serahTerimaBarang),
+  handoverController.cancelExpiredHandover
 );
 
 // ── UC-14: Pengembalian ───────────────────────────────────────────────────

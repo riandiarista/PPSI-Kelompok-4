@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { ROLE_LABEL, useAuth } from '../auth/authContext'
+import { useAuth } from '../auth/authContext'
 import { MENUS } from '../navigation'
 import Icon from './Icon'
+import enventoryIcon from '../assets/enventory-icon.png'
 
 export default function AppLayout() {
   const { user, logout } = useAuth()
@@ -19,7 +20,7 @@ export default function AppLayout() {
     <div className="min-h-screen bg-surface lg:flex">
       {/* Bar atas khusus layar kecil */}
       <header className="flex items-center justify-between bg-navy px-4 py-3 lg:hidden">
-        <Brand role={user.role} />
+        <Brand compact />
         <button
           type="button"
           onClick={() => setMenuOpen((v) => !v)}
@@ -35,8 +36,8 @@ export default function AppLayout() {
         className={`${menuOpen ? 'flex' : 'hidden'} flex-col justify-between bg-navy px-4 pb-6 pt-4 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[230px] lg:shrink-0 lg:pt-7`}
       >
         <div className="flex flex-col gap-6">
-          <div className="hidden px-2 lg:block">
-            <Brand role={user.role} />
+          <div className="hidden px-1 lg:block">
+            <Brand />
           </div>
           <nav className="flex flex-col gap-1">
             {menu.map((item) => (
@@ -79,11 +80,32 @@ export default function AppLayout() {
   )
 }
 
-function Brand({ role }) {
+function Brand({ compact = false }) {
   return (
-    <div>
-      <div className="text-[15px] font-extrabold leading-[19px] text-white">Inventaris</div>
-      <div className="text-[12px] leading-[16px] text-mint">{ROLE_LABEL[role]}</div>
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2.5">
+        <img
+          src={enventoryIcon}
+          alt=""
+          className={compact ? 'h-8 w-auto' : 'h-10 w-auto shrink-0'}
+        />
+        <div className="flex min-w-0 flex-col gap-1">
+          <span
+            className={`font-bold tracking-tight text-white leading-none ${
+              compact ? 'text-[19px]' : 'text-[23px]'
+            }`}
+          >
+            En<span className="text-gold">ven</span>tory
+          </span>
+          {!compact && (
+            <span className="whitespace-nowrap text-[7.5px] font-semibold uppercase leading-[10px] tracking-[0.02em] text-white/75">
+              English Department - UNP
+              <br />
+              Inventory &amp; Lending System
+            </span>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

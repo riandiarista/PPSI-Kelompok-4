@@ -207,10 +207,11 @@ export async function updateMyProfile({
 
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
-     VALUES ($1, 'update_profile', 'user', $1, $2)`,
+     VALUES (NULL, 'update_profile', 'user', $1, $2)`,
     [
       userId,
       JSON.stringify({
+        self_action: true,
         old_full_name: current.full_name,
         new_full_name: updated.full_name,
         avatar_changed: current.avatar_url !== updated.avatar_url,
@@ -280,8 +281,8 @@ export async function changeMyPassword({
 
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
-     VALUES ($1, 'change_password', 'user', $1, $2)`,
-    [userId, JSON.stringify({ updated_by_self: true })]
+     VALUES (NULL, 'change_password', 'user', $1, $2)`,
+    [userId, JSON.stringify({ self_action: true, updated_by_self: true })]
   );
 
   return { message: "Kata sandi berhasil diperbarui" };

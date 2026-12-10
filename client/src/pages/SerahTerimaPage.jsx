@@ -36,6 +36,12 @@ function formatRentang(start, end) {
   } catch { return `${start} – ${end}` }
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[ch])
+}
+
 // ─── Komponen Utama ───────────────────────────────────────────────────────────
 export default function SerahTerimaPage() {
   // Deep-link dari CTA email "Proses Serah Terima" (?request_id=123)
@@ -146,6 +152,72 @@ export default function SerahTerimaPage() {
       setConfirmModal((prev) => ({ ...prev, loading: false }))
       showToast(err.message || 'Gagal mencatat serah terima', 'error')
     }
+  }
+
+  // Pengajuan yang waktunya sudah lewat: pilih tetap diserahkan atau dibatalkan (SweetAlert)
+  const handleExpired = async (item) => {
+    const { default: Swal } = await import('sweetalert2')
+    const newDue = item.late_due_at ? formatDateTime(item.late_due_at) : '-'
+    const result = await Swal.fire({
+      title: 'Waktu peminjaman sudah lewat',
+      html:
+        `Jadwal <b>${escapeHtml(item.item_name)}</b> untuk <b>${escapeHtml(item.borrower_name || 'peminjam')}</b> ` +
+        'sudah terlewat sebelum barang diserahkan.<br><br>' +
+        '<div style="text-align:left;font-size:14px;line-height:1.6">' +
+        `<b>Serahkan:</b> barang tetap dipinjamkan selama ${item.duration_days} hari mulai hari ini, ` +
+        `jatuh tempo baru <b>${newDue}</b>.<br>` +
+        '<b>Batalkan:</b> pengajuan ditutup dan barang tidak diserahkan.' +
+        '</div>',
+      icon: 'warning',
+      input: 'textarea',
+      inputLabel: 'Catatan (opsional)',
+      inputPlaceholder: 'Contoh: Peminjam baru datang mengambil barang hari ini.',
+      inputAttributes: { maxlength: '500' },
+      showDenyButton: true,
+      showCancelButton: true,
+      confirmButtonText: 'Serahkan barang',
+      denyButtonText: 'Batalkan pengajuan',
+      cancelButtonText: 'Kembali',
+      confirmButtonColor: '#1E3F70',
+      denyButtonColor: '#B91C1C',
+      returnInputValueOnDeny: true,
+      focusCancel: true,
+      showLoaderOnConfirm: true,
+      showLoaderOnDeny: true,
+      allowOutsideClick: () => !Swal.isLoading(),
+      preConfirm: async (note) => {
+        try {
+          return await api(`/handover/${item.request_id}/confirm`, {
+            method: 'POST',
+            body: { handover_note: note?.trim() || '', late_handover: true },
+          })
+        } catch (err) {
+          Swal.showValidationMessage(err.message || 'Gagal mencatat serah terima')
+          return false
+        }
+      },
+      preDeny: async (reason) => {
+        try {
+          return await api(`/handover/${item.request_id}/cancel-expired`, {
+            method: 'POST',
+            body: { reason: reason?.trim() || '' },
+          })
+        } catch (err) {
+          Swal.showValidationMessage(err.message || 'Gagal membatalkan pengajuan')
+          return false
+        }
+      },
+    })
+    if (!result.isConfirmed && !result.isDenied) return
+    await Swal.fire({
+      icon: 'success',
+      title: result.isConfirmed ? 'Serah terima dicatat' : 'Pengajuan dibatalkan',
+      text: result.value?.message || (result.isConfirmed
+        ? `Serah terima "${item.item_name}" berhasil dicatat.`
+        : `Pengajuan "${item.item_name}" telah dibatalkan.`),
+      confirmButtonColor: '#1E3F70',
+    })
+    refreshData()
   }
 
   const stats = useMemo(() => ({
@@ -269,6 +341,7 @@ export default function SerahTerimaPage() {
                   const isExpired    = item.is_expired
                   const isStarted    = item.is_started
                   const isNotStarted = item.is_not_started
+                  const isEarly      = item.is_early_window && item.can_handover
 
                   return (
                     <tr
@@ -327,26 +400,49 @@ export default function SerahTerimaPage() {
                             Periode Aktif
                           </span>
                         )}
-                        {isNotStarted && (
+                        {isEarly && (
+                          <span className="inline-flex items-center gap-1 rounded-[6px] border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                            <Icon name="clock" size={12} />
+                            Bisa Diserahkan (H-1)
+                          </span>
+                        )}
+                        {isNotStarted && !isEarly && (
                           <span className="inline-flex items-center gap-1 rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
                             <Icon name="clock" size={12} />
                             Belum Dimulai
                           </span>
                         )}
+                        {isNotStarted && item.handover_block_reason && (
+                          <div className="mt-1 max-w-[200px] text-[11px] leading-snug text-[#71827D]">
+                            {item.handover_block_reason}
+                          </div>
+                        )}
                       </td>
 
                       {/* Aksi */}
                       <td className="px-3.5 py-3.5 align-top text-right">
-                        <button
-                          type="button"
-                          disabled={isExpired}
-                          onClick={() => setConfirmModal({ open: true, item, loading: false, note: '' })}
-                          title={isExpired ? 'Waktu peminjaman sudah lewat, tidak dapat diserahterimakan' : 'Konfirmasi serah terima'}
-                          className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#1E3F70] px-3 py-1.5 text-[12px] font-medium text-white shadow-xs transition hover:bg-[#162e55] disabled:cursor-not-allowed disabled:bg-neutral-300"
-                        >
-                          <Icon name="swap" size={14} />
-                          Serahkan
-                        </button>
+                        {isExpired ? (
+                          <button
+                            type="button"
+                            onClick={() => handleExpired(item)}
+                            title="Waktu peminjaman sudah lewat: serahkan atau batalkan"
+                            className="inline-flex items-center gap-1.5 rounded-[8px] border border-red-200 bg-red-50 px-3 py-1.5 text-[12px] font-medium text-red-700 shadow-xs transition hover:bg-red-100"
+                          >
+                            <Icon name="alert-circle" size={14} />
+                            Proses
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!item.can_handover}
+                            onClick={() => setConfirmModal({ open: true, item, loading: false, note: '' })}
+                            title={item.can_handover ? 'Konfirmasi serah terima' : item.handover_block_reason || 'Belum dapat diserahterimakan'}
+                            className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#1E3F70] px-3 py-1.5 text-[12px] font-medium text-white shadow-xs transition hover:bg-[#162e55] disabled:cursor-not-allowed disabled:bg-neutral-300"
+                          >
+                            <Icon name="swap" size={14} />
+                            Serahkan
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )
@@ -410,6 +506,16 @@ export default function SerahTerimaPage() {
                 className="w-full rounded-[10px] border border-neutral-300 px-3 py-2 text-[13px] text-[#14231F] placeholder-neutral-400 focus:border-[#1E3F70] focus:outline-none focus:ring-2 focus:ring-[#1E3F70]/15 resize-none"
               />
             </div>
+
+            {confirmModal.item.is_early_window && (
+              <div className="mt-3 flex items-start gap-2 rounded-[10px] bg-sky-50 p-3 text-[12px] leading-relaxed text-sky-800">
+                <Icon name="alert-circle" size={15} className="mt-0.5 shrink-0" />
+                <span>
+                  Serah terima dilakukan <strong>H-1</strong> sebelum tanggal mulai. Jatuh tempo tetap{' '}
+                  <strong>{formatDateTime(confirmModal.item.due_at)}</strong>, tidak bertambah.
+                </span>
+              </div>
+            )}
 
             <p className="mt-3 text-[12px] text-[#71827D]">
               * Setelah dikonfirmasi, status barang berubah menjadi <strong>"Sedang Dipinjam"</strong> dan jatuh tempo mulai berlaku.

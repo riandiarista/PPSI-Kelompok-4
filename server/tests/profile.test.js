@@ -331,7 +331,9 @@ test("Unggah file selain gambar ditolak 400 dan audit log perubahan profil terca
   assert.equal(okRes.status, 200);
 
   const { rows: logs } = await db.query(
-    "SELECT action_type, entity_type, entity_id FROM audit_logs WHERE actor_user_id = $1 AND action_type = 'update_profile'",
+    `SELECT action_type, entity_type, entity_id FROM audit_logs
+      WHERE entity_type = 'user' AND entity_id = $1 AND action_type = 'update_profile'
+        AND details->>'self_action' = 'true'`,
     [user.user_id]
   );
   assert.ok(logs.length >= 1, "Audit log update_profile harus tercatat");

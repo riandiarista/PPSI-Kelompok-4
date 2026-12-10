@@ -208,7 +208,10 @@ export default function KelolaAkunPage() {
       const res = await api(`/admin/users/${deleteModal.user.user_id}`, {
         method: 'DELETE',
       })
-      showToast(res.message || `Akun "${deleteModal.user.full_name}" berhasil dihapus.`, 'success')
+      showToast(
+        res.message || `Akun "${deleteModal.user.full_name}" berhasil dihapus.`,
+        res.data?.method === 'deactivated' ? 'info' : 'success'
+      )
       setDeleteModal({ open: false, user: null, loading: false })
       if (detailUser && detailUser.user_id === deleteModal.user.user_id) {
         setDetailUser(null)
@@ -342,7 +345,9 @@ export default function KelolaAkunPage() {
           className={`fixed bottom-6 right-6 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 shadow-lg border transition-all ${
             toast.type === 'success'
               ? 'bg-[#EBFDF5] border-[#A7F3D0] text-[#065F46]'
-              : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+              : toast.type === 'info'
+                ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
           }`}
         >
           <Icon name={toast.type === 'success' ? 'check-circle' : 'alert-circle'} size={20} />
@@ -960,15 +965,43 @@ export default function KelolaAkunPage() {
               </p>
             </div>
 
-            <div className="p-3.5 bg-surface rounded-[10px] border border-border-subtle/50 text-[13px] space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-muted">Nama:</span>
-                <span className="font-bold text-dark">{acceptModal.user.full_name}</span>
+            <div className="flex flex-col gap-3 text-[13px]">
+              <div className="p-3.5 bg-surface rounded-[10px] border border-border-subtle/50 space-y-1.5">
+                <div className="flex justify-between gap-4">
+                  <span className="text-muted shrink-0">Nama:</span>
+                  <span className="font-bold text-dark text-right">{acceptModal.user.full_name}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span className="text-muted shrink-0">Email:</span>
+                  <span className="font-semibold text-dark text-right break-all">{acceptModal.user.email}</span>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted">Email Google:</span>
-                <span className="font-semibold text-dark">{acceptModal.user.email}</span>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-surface rounded-[10px]">
+                  <span className="text-muted block text-[11px] font-semibold uppercase">NIM / NIP</span>
+                  <span className="font-bold text-dark break-all">{acceptModal.user.nim || '-'}</span>
+                </div>
+                <div className="p-3 bg-surface rounded-[10px]">
+                  <span className="text-muted block text-[11px] font-semibold uppercase">Jurusan / Prodi</span>
+                  <span className="font-bold text-dark">{acceptModal.user.jurusan || '-'}</span>
+                </div>
+                <div className="p-3 bg-surface rounded-[10px]">
+                  <span className="text-muted block text-[11px] font-semibold uppercase">Sumber Akun</span>
+                  <span className="font-bold text-dark capitalize">{acceptModal.user.auth_provider || '-'}</span>
+                </div>
+                <div className="p-3 bg-surface rounded-[10px]">
+                  <span className="text-muted block text-[11px] font-semibold uppercase">Tanggal Pendaftaran</span>
+                  <span className="font-bold text-dark">{formatDate(acceptModal.user.created_at)}</span>
+                </div>
               </div>
+
+              {acceptModal.user.google_id && (
+                <div className="flex justify-between gap-4 px-1 text-[12px]">
+                  <span className="text-muted shrink-0">Google User ID:</span>
+                  <span className="font-mono text-dark break-all text-right">{acceptModal.user.google_id}</span>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1315,7 +1348,7 @@ export default function KelolaAkunPage() {
             <div className="p-3 bg-red-50/80 rounded-[10px] border border-red-200 flex items-start gap-2.5 text-[12px] text-red-900 leading-[18px]">
               <Icon name="alert-circle" size={18} className="text-danger shrink-0 mt-0.5" />
               <div>
-                <strong>Peringatan Penting:</strong> Penghapusan akun pengguna bersifat permanen. Riwayat transaksi peminjaman yang telah selesai akan tetap diarsipkan agar integritas data laporan tidak rusak. Akun yang memiliki peminjaman aktif atau tanggungan barang tidak dapat dihapus.
+                <strong>Peringatan Penting:</strong> Akun yang belum pernah meminjam atau beraktivitas akan dihapus permanen. Akun yang sudah memiliki riwayat peminjaman/aktivitas tidak dihapus, melainkan <strong>dinonaktifkan</strong> agar riwayat dan laporan tetap utuh (dapat diaktifkan kembali). Akun yang memiliki peminjaman aktif atau tanggungan barang tidak dapat dihapus.
               </div>
             </div>
 
