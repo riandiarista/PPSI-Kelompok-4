@@ -8,6 +8,10 @@ import { IS_FROZEN_SQL, parseFreezeInput } from "../services/accountFreeze.js";
 
 const router = Router();
 
+// Pendaftaran mandiri yang belum melengkapi profil (NIM & jurusan) — belum siap di-ACC Tendik
+const INCOMPLETE_PENDING_SQL = `(u.registration_status = 'pending'
+  AND (NULLIF(TRIM(u.nim), '') IS NULL OR NULLIF(TRIM(u.jurusan), '') IS NULL))`;
+
 async function findRole(roleName) {
   const { rows } = await db.query(
     "SELECT role_id, role_name FROM roles WHERE role_name = $1",
@@ -68,7 +72,8 @@ router.get("/users", async (req, res) => {
     const providerFilter = String(req.query.provider || "").trim();
     const activeFilter = req.query.is_active;
 
-    const conditions = ["u.deleted_at IS NULL"];
+    // Pendaftaran yang profilnya belum lengkap belum boleh tampil untuk di-ACC
+    const conditions = ["u.deleted_at IS NULL", `NOT ${INCOMPLETE_PENDING_SQL}`];
     const params = [];
 
     if (search) {
@@ -154,8 +159,8 @@ router.get("/users", async (req, res) => {
         COUNT(*) FILTER (WHERE registration_status = 'approved') AS approved,
         COUNT(*) FILTER (WHERE registration_status = 'rejected') AS rejected,
         COUNT(*) FILTER (WHERE frozen_until IS NOT NULL AND frozen_until > NOW()) AS frozen
-      FROM users
-      WHERE deleted_at IS NULL
+      FROM users u
+      WHERE deleted_at IS NULL AND NOT ${INCOMPLETE_PENDING_SQL}
     `);
 
     res.json({
@@ -369,7 +374,8 @@ const handleApprove = async (req, res) => {
     }
 
     const { rows: userRows } = await db.query(
-      `SELECT u.user_id, u.full_name, u.email, u.registration_status, r.role_name AS role
+      `SELECT u.user_id, u.full_name, u.email, u.registration_status, r.role_name AS role,
+              ${INCOMPLETE_PENDING_SQL} AS profile_incomplete
          FROM users u
          JOIN roles r ON r.role_id = u.role_id
         WHERE u.user_id = $1 AND u.deleted_at IS NULL`,
@@ -381,6 +387,13 @@ const handleApprove = async (req, res) => {
     }
 
     const targetUser = userRows[0];
+
+    if (targetUser.profile_incomplete) {
+      return res.status(400).json({
+        success: false,
+        message: "Pendaftar belum melengkapi profil (NIM & jurusan), akun belum dapat disetujui.",
+      });
+    }
 
     // Backend memvalidasi bahwa akun masih berstatus Pending
     if (targetUser.registration_status !== "pending") {

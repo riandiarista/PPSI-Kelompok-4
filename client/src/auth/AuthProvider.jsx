@@ -76,6 +76,14 @@ export default function AuthProvider({ children }) {
     }
   }, [])
 
+  // Lengkapi profil pendaftaran Google (token sementara, bukan token login)
+  const completeProfile = useCallback(async (profileToken, fields) => {
+    return api('/auth/complete-profile', {
+      method: 'POST',
+      body: { profile_token: profileToken, ...fields },
+    })
+  }, [])
+
   const changePassword = useCallback(async (oldPassword, newPassword) => {
     const res = await api('/auth/change-password', {
       method: 'POST',
@@ -112,8 +120,8 @@ export default function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, checking, login, loginWithGoogle, changePassword, updateUser, logout }),
-    [user, checking, login, loginWithGoogle, changePassword, updateUser, logout]
+    () => ({ user, checking, login, loginWithGoogle, completeProfile, changePassword, updateUser, logout }),
+    [user, checking, login, loginWithGoogle, completeProfile, changePassword, updateUser, logout]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

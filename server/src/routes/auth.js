@@ -20,6 +20,47 @@ const router = Router();
 // Hash palsu untuk timing-safe comparison saat email tidak terdaftar
 const DUMMY_HASH = bcrypt.hashSync("dummy-password", 10);
 
+// Token sementara khusus untuk melengkapi profil pendaftaran (bukan token login)
+const PROFILE_TOKEN_PURPOSE = "complete_profile";
+const PROFILE_TOKEN_EXPIRES_IN = "1h";
+
+function isProfileComplete(user) {
+  return Boolean(
+    String(user?.full_name || "").trim() &&
+    String(user?.nim || "").trim() &&
+    String(user?.jurusan || "").trim()
+  );
+}
+
+function signProfileToken(userId) {
+  return jwt.sign({ user_id: userId, purpose: PROFILE_TOKEN_PURPOSE }, JWT_SECRET, {
+    expiresIn: PROFILE_TOKEN_EXPIRES_IN,
+  });
+}
+
+/** Respons untuk akun Google pending yang profilnya belum lengkap. */
+function profileIncompleteResponse(res, user, status = 200) {
+  return res.status(status).json({
+    success: true,
+    message: "Lengkapi profil Anda terlebih dahulu agar pendaftaran dapat diproses oleh Tendik.",
+    data: {
+      registration_status: "pending",
+      profile_incomplete: true,
+      profile_token: signProfileToken(user.user_id),
+      user: {
+        user_id: user.user_id,
+        full_name: user.full_name,
+        email: user.email,
+        nim: user.nim || null,
+        jurusan: user.jurusan || null,
+        role: ROLES.PEMINJAM,
+        registration_status: "pending",
+        auth_provider: "google",
+      },
+    },
+  });
+}
+
 /**
  * Memverifikasi token Google ID Token dari client.
  * Mendukung verifikasi token Google resmi menggunakan google-auth-library.
@@ -212,7 +253,7 @@ router.post("/google", async (req, res) => {
 
   // 1. Periksa apakah sudah ada akun dengan Google User ID (sub) ini
   const { rows: existingGoogle } = await db.query(
-    `SELECT u.user_id, u.full_name, u.email, u.is_active, u.registration_status,
+    `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, u.is_active, u.registration_status,
             u.auth_provider, u.avatar_url, u.rejection_reason, r.role_name AS role,
             u.frozen_until, u.frozen_reason, ${IS_FROZEN_SQL} AS is_frozen
        FROM users u
@@ -223,6 +264,11 @@ router.post("/google", async (req, res) => {
 
   if (existingGoogle.length > 0) {
     const user = existingGoogle[0];
+
+    // Status: Pending, profil belum lengkap -> minta lengkapi profil dulu
+    if (user.registration_status === "pending" && !isProfileComplete(user)) {
+      return profileIncompleteResponse(res, user);
+    }
 
     // Status: Pending
     if (user.registration_status === "pending") {
@@ -389,21 +435,8 @@ router.post("/google", async (req, res) => {
       });
     }
 
-    return res.status(201).json({
-      success: true,
-      message: "Pendaftaran Anda sedang menunggu persetujuan administrator. Silakan coba kembali setelah akun disetujui.",
-      data: {
-        registration_status: "pending",
-        user: {
-          user_id: newUser.user_id,
-          full_name: newUser.full_name,
-          email: newUser.email,
-          role: ROLES.PEMINJAM,
-          registration_status: "pending",
-          auth_provider: "google",
-        },
-      },
-    });
+    // Akun baru belum punya NIM & jurusan: wajib lengkapi profil sebelum masuk antrean Tendik
+    return profileIncompleteResponse(res, newUser, 201);
   } catch (err) {
     console.error("Gagal mendaftarkan akun Google:", err);
     return res.status(500).json({
@@ -411,6 +444,64 @@ router.post("/google", async (req, res) => {
       message: "Gagal memproses pendaftaran Google: " + err.message,
     });
   }
+});
+
+// POST /api/auth/complete-profile  { profile_token, full_name, nim, jurusan }
+// Melengkapi profil pendaftaran Google. Setelah lengkap, akun baru muncul
+// di Kelola Akun Tendik untuk disetujui.
+router.post("/complete-profile", async (req, res) => {
+  let payload;
+  try {
+    payload = jwt.verify(String(req.body?.profile_token || ""), JWT_SECRET);
+  } catch {
+    return res.status(401).json({
+      success: false,
+      message: "Sesi pengisian profil sudah kedaluwarsa. Silakan masuk kembali dengan Google.",
+    });
+  }
+  if (payload?.purpose !== PROFILE_TOKEN_PURPOSE || !Number.isInteger(payload.user_id)) {
+    return res.status(401).json({ success: false, message: "Token pengisian profil tidak valid" });
+  }
+
+  const fullName = String(req.body?.full_name || "").trim();
+  const nim = String(req.body?.nim || "").trim();
+  const jurusan = String(req.body?.jurusan || "").trim();
+
+  if (fullName.length < 2 || fullName.length > 150) {
+    return res.status(400).json({ success: false, message: "Nama lengkap wajib diisi (2–150 karakter)" });
+  }
+  if (!nim || nim.length > 50) {
+    return res.status(400).json({ success: false, message: "NIM wajib diisi (maksimal 50 karakter)" });
+  }
+  if (!jurusan || jurusan.length > 150) {
+    return res.status(400).json({ success: false, message: "Jurusan wajib diisi (maksimal 150 karakter)" });
+  }
+
+  const { rows } = await db.query(
+    `UPDATE users
+        SET full_name = $1, nim = $2, jurusan = $3, updated_at = NOW()
+      WHERE user_id = $4 AND registration_status = 'pending' AND deleted_at IS NULL
+      RETURNING user_id, email`,
+    [fullName, nim, jurusan, payload.user_id]
+  );
+  if (rows.length === 0) {
+    return res.status(409).json({
+      success: false,
+      message: "Pendaftaran tidak ditemukan atau sudah diproses oleh Tendik.",
+    });
+  }
+
+  await db.query(
+    `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
+     VALUES ($1, 'complete_registration_profile', 'user', $1, $2)`,
+    [payload.user_id, JSON.stringify({ email: rows[0].email, nim, jurusan })]
+  );
+
+  res.json({
+    success: true,
+    message: "Profil berhasil dilengkapi. Pendaftaran Anda sedang menunggu persetujuan Tendik.",
+    data: { registration_status: "pending", profile_incomplete: false },
+  });
 });
 
 // POST /api/auth/change-password  (untuk pengguna yang diwajibkan ganti password saat login pertama)

@@ -34,6 +34,11 @@ export async function authenticate(req, res, next) {
     });
   }
 
+  // Token bertujuan khusus (mis. pengisian profil pendaftaran) bukan token login
+  if (payload?.purpose) {
+    return res.status(401).json({ success: false, message: "Token tidak valid" });
+  }
+
   const { rows } = await db.query(
     `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, u.is_active, u.registration_status,
             u.auth_provider, u.avatar_url, u.must_change_password, r.role_name AS role,

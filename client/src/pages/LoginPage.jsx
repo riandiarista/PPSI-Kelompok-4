@@ -14,7 +14,7 @@ const DEMO_ACCOUNTS = [
 const DEMO_PASSWORD = 'password123'
 
 export default function LoginPage() {
-  const { user, login, loginWithGoogle, changePassword } = useAuth()
+  const { user, login, loginWithGoogle, completeProfile, changePassword } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -39,6 +39,12 @@ export default function LoginPage() {
   const [pendingModal, setPendingModal] = useState({ open: false, email: '', name: '' })
   const [rejectedModal, setRejectedModal] = useState({ open: false, reason: '' })
   const [googleDevModal, setGoogleDevModal] = useState(false)
+
+  // State untuk modal lengkapi profil pendaftaran Google
+  const emptyProfile = { open: false, token: '', email: '', full_name: '', nim: '', jurusan: '' }
+  const [profileModal, setProfileModal] = useState(emptyProfile)
+  const [profileError, setProfileError] = useState('')
+  const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [simulatedEmail, setSimulatedEmail] = useState('mahasiswa.baru@student.unp.ac.id')
   const [simulatedName, setSimulatedName] = useState('Mahasiswa Peminjam Baru')
 
@@ -64,6 +70,17 @@ export default function LoginPage() {
         const result = await loginWithGoogle(response.credential)
         if (result.success) {
           navigate(getDestination(result.user.role), { replace: true })
+        } else if (result.data?.profile_incomplete) {
+          const u = result.data.user || {}
+          setProfileError('')
+          setProfileModal({
+            open: true,
+            token: result.data.profile_token,
+            email: u.email || '',
+            full_name: u.full_name || '',
+            nim: u.nim || '',
+            jurusan: u.jurusan || '',
+          })
         } else if (result.pending) {
           setPendingModal({
             open: true,
@@ -195,6 +212,29 @@ export default function LoginPage() {
         setError(err.message)
       }
       setIsLoading(false)
+    }
+  }
+
+  const handleCompleteProfileSubmit = async (e) => {
+    e.preventDefault()
+    setProfileError('')
+    const full_name = profileModal.full_name.trim()
+    const nim = profileModal.nim.trim()
+    const jurusan = profileModal.jurusan.trim()
+    if (full_name.length < 2 || !nim || !jurusan) {
+      setProfileError('Nama lengkap, NIM, dan jurusan wajib diisi')
+      return
+    }
+
+    setIsSavingProfile(true)
+    try {
+      await completeProfile(profileModal.token, { full_name, nim, jurusan })
+      setPendingModal({ open: true, email: profileModal.email, name: full_name })
+      setProfileModal(emptyProfile)
+    } catch (err) {
+      setProfileError(err.message)
+    } finally {
+      setIsSavingProfile(false)
     }
   }
 
@@ -372,6 +412,91 @@ export default function LoginPage() {
           )}
         </div>
       </main>
+
+      {/* Modal: Lengkapi Profil Pendaftaran Google */}
+      {profileModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleCompleteProfileSubmit}
+            className="bg-white rounded-[16px] p-6 sm:p-8 max-w-[460px] w-full shadow-xl flex flex-col gap-4"
+          >
+            <div className="flex flex-col items-center text-center gap-2">
+              <div className="w-[56px] h-[56px] rounded-full bg-blue-50 text-navy flex items-center justify-center">
+                <Icon name="user" size={28} />
+              </div>
+              <h3 className="text-[20px] font-bold text-dark">Lengkapi Profil</h3>
+              <p className="text-[14px] leading-[22px] text-muted">
+                Isi data berikut agar pendaftaran Anda dapat diperiksa dan disetujui oleh Tendik.
+              </p>
+            </div>
+
+            <label className="flex flex-col gap-1.5 text-[13px] font-medium text-dark">
+              Email
+              <input
+                type="email"
+                value={profileModal.email}
+                disabled
+                className="h-[44px] rounded-[10px] border border-border-subtle bg-surface px-3 text-[14px] text-muted"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-[13px] font-medium text-dark">
+              Nama lengkap
+              <input
+                type="text"
+                value={profileModal.full_name}
+                onChange={(e) => setProfileModal({ ...profileModal, full_name: e.target.value })}
+                maxLength={150}
+                required
+                className="h-[44px] rounded-[10px] border border-border-subtle px-3 text-[14px] focus:outline-none focus:ring-2 focus:ring-navy/30"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-[13px] font-medium text-dark">
+              NIM
+              <input
+                type="text"
+                value={profileModal.nim}
+                onChange={(e) => setProfileModal({ ...profileModal, nim: e.target.value })}
+                maxLength={50}
+                required
+                className="h-[44px] rounded-[10px] border border-border-subtle px-3 text-[14px] focus:outline-none focus:ring-2 focus:ring-navy/30"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-[13px] font-medium text-dark">
+              Jurusan
+              <input
+                type="text"
+                value={profileModal.jurusan}
+                onChange={(e) => setProfileModal({ ...profileModal, jurusan: e.target.value })}
+                maxLength={150}
+                required
+                className="h-[44px] rounded-[10px] border border-border-subtle px-3 text-[14px] focus:outline-none focus:ring-2 focus:ring-navy/30"
+              />
+            </label>
+
+            {profileError && (
+              <p className="rounded-[10px] border border-red-200 bg-red-50 p-3 text-[13px] text-danger">{profileError}</p>
+            )}
+
+            <div className="flex gap-3 mt-1">
+              <button
+                type="button"
+                onClick={() => setProfileModal(emptyProfile)}
+                disabled={isSavingProfile}
+                className="flex-1 h-[44px] border border-border-subtle text-dark font-semibold text-[14px] rounded-[10px] hover:bg-surface transition cursor-pointer disabled:opacity-60"
+              >
+                Nanti
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingProfile}
+                className="flex-1 h-[44px] bg-navy text-white font-semibold text-[14px] rounded-[10px] hover:bg-navy/90 transition cursor-pointer disabled:opacity-60"
+              >
+                {isSavingProfile ? 'Menyimpan…' : 'Simpan Profil'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Modal: Pendaftaran Google Pending / Menunggu Persetujuan */}
       {pendingModal.open && (
