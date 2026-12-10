@@ -339,7 +339,7 @@ export default function KelolaAkunPage() {
       {toast.show && (
         <div
           role="status"
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-[12px] px-4 py-3 shadow-lg border transition-all ${
+          className={`fixed bottom-6 right-6 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 shadow-lg border transition-all ${
             toast.type === 'success'
               ? 'bg-[#EBFDF5] border-[#A7F3D0] text-[#065F46]'
               : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'

@@ -82,7 +82,7 @@ export default function AturanPoinRewardPage() {
     <div className="space-y-6 font-sans">
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium text-white shadow-lg ${
+          className={`fixed bottom-5 right-5 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium text-white shadow-lg ${
             toast.type === 'success' ? 'bg-[#14532D]' : 'bg-[#B91C1C]'
           }`}
         >

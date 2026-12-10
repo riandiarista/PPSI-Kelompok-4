@@ -172,11 +172,44 @@ function parsePeriodBody(body = {}) {
   return { name, startedAt, endedAt, isActive, mode };
 }
 
+/**
+ * Tolak periode yang rentang tanggalnya (inklusif) beririsan dengan periode lain.
+ * Periode yang ditutup lebih awal dianggap berakhir pada tanggal penutupannya (WIB).
+ * Pemanggil wajib sudah mengunci tabel reward_periods agar tidak terjadi race.
+ */
+async function assertNoOverlappingPeriod(client, startedAt, endedAt, excludeId = null) {
+  const { rows } = await client.query(
+    `SELECT period_name, started_at::text, effective_end::text AS ended_at
+       FROM (
+         SELECT period_id, period_name, started_at,
+                CASE WHEN finalized_at IS NULL THEN ended_at
+                     ELSE LEAST(ended_at, (finalized_at AT TIME ZONE 'Asia/Jakarta')::date)
+                END AS effective_end
+           FROM reward_periods
+       ) rp
+      WHERE ($3::int IS NULL OR period_id <> $3)
+        AND started_at <= $2::date
+        AND effective_end >= $1::date
+      ORDER BY started_at
+      LIMIT 1`,
+    [startedAt, endedAt, excludeId]
+  );
+  if (rows.length) {
+    const c = rows[0];
+    throw httpError(
+      409,
+      `Rentang tanggal bertabrakan dengan periode "${c.period_name}" (${c.started_at} s.d. ${c.ended_at})`
+    );
+  }
+}
+
 export async function createPeriod(actorId, body) {
   const p = parsePeriodBody(body);
   const client = await db.connect();
   try {
     await client.query("BEGIN");
+    await client.query("LOCK TABLE reward_periods IN SHARE ROW EXCLUSIVE MODE");
+    await assertNoOverlappingPeriod(client, p.startedAt, p.endedAt);
     const { rows } = await client.query(
       `INSERT INTO reward_periods (period_name, started_at, ended_at, is_active, finalization_mode)
        VALUES ($1, $2, $3, $4, $5)
@@ -202,12 +235,14 @@ export async function updatePeriod(actorId, periodId, body) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
+    await client.query("LOCK TABLE reward_periods IN SHARE ROW EXCLUSIVE MODE");
     const { rows: periods } = await client.query(
       "SELECT finalized_at FROM reward_periods WHERE period_id = $1 FOR UPDATE",
       [id]
     );
     if (!periods.length) throw httpError(404, "Periode tidak ditemukan");
     if (periods[0].finalized_at) throw httpError(409, "Periode yang sudah ditetapkan tidak dapat diubah");
+    await assertNoOverlappingPeriod(client, p.startedAt, p.endedAt, id);
 
     const { rows } = await client.query(
       `UPDATE reward_periods

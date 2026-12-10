@@ -394,7 +394,7 @@ export default function KelolaInventarisPage() {
       {toast.show && (
         <div
           role="status"
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-[12px] px-4 py-3 shadow-lg border transition-all ${
+          className={`fixed bottom-6 right-6 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 shadow-lg border transition-all ${
             toast.type === 'error'
               ? 'bg-red-50 text-red-900 border-red-200'
               : 'bg-emerald-50 text-emerald-900 border-emerald-200'

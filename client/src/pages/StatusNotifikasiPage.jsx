@@ -240,7 +240,7 @@ export default function StatusNotifikasiPage() {
       {/* Toast Notifikasi */}
       {toast.show && (
         <div
-          className={`fixed right-6 top-6 z-50 flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium shadow-lg transition-all ${
+          className={`fixed right-6 top-6 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium shadow-lg transition-all ${
             toast.type === 'error'
               ? 'bg-red-600 text-white shadow-red-500/20'
               : 'bg-emerald-700 text-white shadow-emerald-700/20'

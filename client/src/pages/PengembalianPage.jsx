@@ -221,7 +221,7 @@ export default function PengembalianPage() {
     <div className="space-y-6 font-sans">
       {/* Toast */}
       {toast.show && (
-        <div className={`fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium shadow-lg transition-all ${
+        <div className={`fixed bottom-5 right-5 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium shadow-lg transition-all ${
           toast.type === 'success' ? 'bg-[#14532D] text-white'
           : toast.type === 'info'  ? 'bg-[#1E3F70] text-white'
           : 'bg-[#B91C1C] text-white'
