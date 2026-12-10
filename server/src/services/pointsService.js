@@ -94,8 +94,12 @@ export async function getMyPoints(userId) {
   const { rows: statRows } = await db.query(
     `SELECT
        COUNT(*)::int                                                       AS total_transactions,
-       COALESCE(SUM(points_delta) FILTER (WHERE points_delta > 0), 0)::int AS total_earned,
-       COALESCE(ABS(SUM(points_delta) FILTER (WHERE points_delta < 0)), 0)::int AS total_deducted,
+       COALESCE(SUM(points_delta) FILTER (
+         WHERE points_delta > 0 AND transaction_type <> 'period_reset'
+       ), 0)::int AS total_earned,
+       COALESCE(ABS(SUM(points_delta) FILTER (
+         WHERE points_delta < 0 AND transaction_type <> 'period_reset'
+       )), 0)::int AS total_deducted,
        COUNT(*) FILTER (WHERE transaction_type = 'on_time_return')::int   AS on_time_count,
        COUNT(*) FILTER (WHERE transaction_type = 'late_penalty')::int     AS late_count,
        COUNT(*) FILTER (WHERE transaction_type = 'manual_adjustment')::int AS adjustment_count
@@ -144,7 +148,7 @@ export async function getMyPoints(userId) {
  * @param {number}  opts.userId  - harus sama dengan user yang login (KNF-02)
  * @param {number}  [opts.page]  - halaman (default 1)
  * @param {number}  [opts.limit] - baris per halaman (default 20, maks 100)
- * @param {string}  [opts.type]  - filter: 'on_time_return' | 'late_penalty' | 'manual_adjustment' | '' (semua)
+ * @param {string}  [opts.type]  - jenis transaksi poin atau string kosong untuk semua
  */
 export async function getMyPointHistory({ userId, page = 1, limit = 20, type = "" }) {
   const id      = Number(userId);
@@ -152,7 +156,7 @@ export async function getMyPointHistory({ userId, page = 1, limit = 20, type = "
   const perPage = Math.min(100, Math.max(1, Math.floor(Number(limit))));
   const offset  = (pageNum - 1) * perPage;
 
-  const validTypes = ["on_time_return", "late_penalty", "manual_adjustment"];
+  const validTypes = ["on_time_return", "late_penalty", "manual_adjustment", "period_reset"];
   const typeFilter = validTypes.includes(type) ? type : null;
 
   const params = [id];
@@ -199,6 +203,7 @@ export async function getMyPointHistory({ userId, page = 1, limit = 20, type = "
     on_time_return:    "Pengembalian Tepat Waktu",
     late_penalty:      "Penalti Keterlambatan",
     manual_adjustment: "Penyesuaian Manual",
+    period_reset:      "Reset Poin Periode",
   };
 
   const items = rows.map((r) => ({
@@ -224,54 +229,31 @@ export async function getMyPointHistory({ userId, page = 1, limit = 20, type = "
 
 /**
  * Daftar semua reward_periods beserta pemenang & reward yang mereka terima.
- * Reward adalah bentuk apresiasi — tidak mempengaruhi saldo poin.
  */
 export async function getRewardPeriods() {
-  // Ambil semua periode
-  const { rows: periods } = await db.query(
-    `SELECT period_id, period_name, started_at::text, ended_at::text, is_active, created_at
-     FROM reward_periods
-     ORDER BY started_at DESC`,
-    []
+  const { rows } = await db.query(
+    `SELECT rp.period_id, rp.period_name, rp.started_at::text, rp.ended_at::text,
+            rp.is_active, rp.finalization_mode, rp.finalized_at, rp.created_at,
+            COALESCE((
+              SELECT json_agg(award ORDER BY award.is_period_winner DESC, award.awarded_at, award.award_id)
+                FROM (
+                  SELECT ra.award_id, ra.period_id, ra.reward_id, ra.user_id, ra.awarded_at,
+                         ra.note, ra.is_period_winner,
+                         COALESCE(ra.winner_name, u.full_name) AS winner_name,
+                         u.email AS winner_email, r.reward_name, r.description AS reward_description,
+                         COALESCE(ra.winner_points, ug.point_balance, 0) AS winner_points,
+                         COALESCE(ra.winner_level, ug.discipline_level, 'beginner') AS winner_level
+                    FROM reward_awards ra
+                    JOIN users u ON u.user_id = ra.user_id
+                    JOIN rewards r ON r.reward_id = ra.reward_id
+                    LEFT JOIN user_gamifications ug ON ug.user_id = ra.user_id
+                   WHERE ra.period_id = rp.period_id
+                ) award
+            ), '[]'::json) AS awards
+       FROM reward_periods rp
+      ORDER BY rp.started_at DESC, rp.period_id DESC`
   );
-
-  if (periods.length === 0) return [];
-
-  // Ambil semua award sekaligus (lebih efisien daripada N+1 query)
-  const { rows: awards } = await db.query(
-    `SELECT
-       ra.award_id,
-       ra.period_id,
-       ra.reward_id,
-       ra.user_id,
-       ra.awarded_at,
-       ra.note,
-       u.full_name AS winner_name,
-       u.email     AS winner_email,
-       r.reward_name,
-       r.description AS reward_description,
-       -- Saldo poin pemenang saat ini
-       COALESCE(ug.point_balance, 0) AS winner_points,
-       COALESCE(ug.discipline_level, 'beginner') AS winner_level
-     FROM reward_awards ra
-     JOIN users u ON u.user_id = ra.user_id
-     JOIN rewards r ON r.reward_id = ra.reward_id
-     LEFT JOIN user_gamifications ug ON ug.user_id = ra.user_id
-     ORDER BY ra.period_id, ra.awarded_at ASC`,
-    []
-  );
-
-  // Kelompokkan award per periode
-  const awardsByPeriod = {};
-  for (const aw of awards) {
-    if (!awardsByPeriod[aw.period_id]) awardsByPeriod[aw.period_id] = [];
-    awardsByPeriod[aw.period_id].push(aw);
-  }
-
-  return periods.map((p) => ({
-    ...p,
-    awards: awardsByPeriod[p.period_id] || [],
-  }));
+  return rows;
 }
 
 /**

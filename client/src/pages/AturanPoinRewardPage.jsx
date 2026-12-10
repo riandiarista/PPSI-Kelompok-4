@@ -26,6 +26,8 @@ const LEVEL_LABELS = {
   beginner: 'Belum Pemula',
 }
 
+const RESET_CONFIRMATION = 'KONFIRMASI RESET'
+
 const TABS = [
   { key: 'aturan', label: 'Aturan poin & level', icon: 'shield' },
   { key: 'periode', label: 'Periode & pemenang', icon: 'calendar' },
@@ -526,6 +528,7 @@ function PeriodeTab({ periods, rewards, onChanged, showToast }) {
         started_at: form.started_at,
         ended_at: form.ended_at,
         is_active: form.is_active,
+        finalization_mode: form.finalization_mode,
       }
       if (form.period_id) {
         await api(`/points/admin/periods/${form.period_id}`, { method: 'PUT', body })
@@ -553,7 +556,9 @@ function PeriodeTab({ periods, rewards, onChanged, showToast }) {
           <button
             type="button"
             className={btnPrimary}
-            onClick={() => setForm({ period_name: '', started_at: '', ended_at: '', is_active: true })}
+            onClick={() => setForm({
+              period_name: '', started_at: '', ended_at: '', is_active: true, finalization_mode: 'automatic',
+            })}
           >
             <Icon name="plus" size={14} />
             Baru
@@ -595,7 +600,7 @@ function PeriodeTab({ periods, rewards, onChanged, showToast }) {
       {/* Detail periode */}
       {selected ? (
         <PeriodDetail
-          key={`${selected.period_id}-${selected.started_at}-${selected.ended_at}`}
+          key={`${selected.period_id}-${selected.started_at}-${selected.ended_at}-${selected.is_active}`}
           period={selected}
           rewards={rewards}
           onEdit={() =>
@@ -605,6 +610,7 @@ function PeriodeTab({ periods, rewards, onChanged, showToast }) {
               started_at: selected.started_at.slice(0, 10),
               ended_at: selected.ended_at.slice(0, 10),
               is_active: selected.is_active,
+              finalization_mode: selected.finalization_mode,
             })
           }
           onChanged={onChanged}
@@ -650,6 +656,16 @@ function PeriodeTab({ periods, rewards, onChanged, showToast }) {
                 />
               </Field>
             </div>
+            <Field label="Penetapan pemenang">
+              <select
+                className={inputCls}
+                value={form.finalization_mode}
+                onChange={(e) => setForm({ ...form, finalization_mode: e.target.value })}
+              >
+                <option value="automatic">Otomatis pada akhir periode (WIB)</option>
+                <option value="manual">Manual oleh Kadep</option>
+              </select>
+            </Field>
             <label className="flex items-center gap-2 text-[13px] text-[#14231F]">
               <input
                 type="checkbox"
@@ -684,17 +700,49 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
 
   async function submitAward(e) {
     e.preventDefault()
+    if (saving) return
     setSaving(true)
     try {
+      const { default: Swal } = await import('sweetalert2')
+      const dayAfterEndWib = Date.parse(`${period.ended_at}T00:00:00+07:00`) + 86_400_000
+      const early = Date.now() < dayAfterEndWib
+      const warning = `${award.full_name} akan ditetapkan sebagai pemenang, periode ditutup, dan poin semua pengguna direset ke 0.`
+      const result = await Swal.fire({
+        title: 'Tetapkan pemenang dan reset poin?',
+        text: early ? `${warning} Ketik ${RESET_CONFIRMATION} untuk melanjutkan.` : warning,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Tetapkan dan reset',
+        cancelButtonText: 'Batal',
+        focusCancel: true,
+        ...(early ? {
+          input: 'text',
+          inputLabel: 'Konfirmasi reset poin',
+          inputPlaceholder: RESET_CONFIRMATION,
+          inputAutoTrim: false,
+          inputValidator: (value) => value === RESET_CONFIRMATION ? undefined : `Ketik ${RESET_CONFIRMATION} secara persis.`,
+        } : {}),
+      })
+      if (!result.isConfirmed) return
+
       await api(`/points/admin/periods/${period.period_id}/awards`, {
         method: 'POST',
-        body: { user_id: award.user_id, reward_id: Number(award.reward_id), note: award.note || undefined },
+        body: {
+          user_id: award.user_id,
+          reward_id: award.reward_id ? Number(award.reward_id) : undefined,
+          note: award.note || undefined,
+          confirmation: early ? result.value : undefined,
+        },
       })
-      showToast(`Reward diberikan kepada ${award.full_name}`)
+      showToast(`${award.full_name} ditetapkan sebagai pemenang. Periode ditutup dan poin direset.`)
       setAward(null)
       onChanged()
     } catch (err) {
       showToast(err.message, 'error')
+      if (err.status === 409) {
+        setAward(null)
+        onChanged()
+      }
     } finally {
       setSaving(false)
     }
@@ -721,17 +769,28 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
             <p className="mt-0.5 text-[12.5px] text-[#4A5B56]">
               {formatTanggal(period.started_at)} – {formatTanggal(period.ended_at)}
             </p>
+            {period.is_active && (
+              <p className="mt-1 text-[12px] text-[#4A5B56]">
+                {period.finalization_mode === 'automatic'
+                  ? 'Sistem memilih peminjam dengan poin periode tertinggi setelah tanggal selesai (WIB).'
+                  : 'Periode ditutup setelah Kadep menetapkan pemenang.'}
+              </p>
+            )}
           </div>
-          <button type="button" className={btnSecondary} onClick={onEdit}>
-            <Icon name="edit" size={14} />
-            Ubah periode
-          </button>
+          {!period.finalized_at && (
+            <button type="button" className={btnSecondary} onClick={onEdit}>
+              <Icon name="edit" size={14} />
+              Ubah periode
+            </button>
+          )}
         </div>
 
         <h3 className="mt-4 text-[13px] font-semibold text-[#14231F]">Pemenang ({period.awards.length})</h3>
         {period.awards.length === 0 ? (
           <p className="mt-2 text-[12.5px] text-[#4A5B56]">
-            Belum ada pemenang. Pilih peminjam dari papan peringkat di bawah.
+            {period.is_active
+              ? 'Belum ada pemenang. Pilih peminjam dari papan peringkat di bawah.'
+              : 'Periode ini selesai tanpa pemenang.'}
           </p>
         ) : (
           <ul className="mt-2 divide-y divide-neutral-100">
@@ -743,17 +802,21 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
                   </span>
                   <div>
                     <p className="text-[13px] font-semibold text-[#14231F]">{aw.winner_name}</p>
-                    <p className="text-[12px] text-[#4A5B56]">{aw.reward_name}</p>
+                    <p className="text-[12px] text-[#4A5B56]">
+                      {aw.is_period_winner ? 'Peminjam terbaik · ' : ''}{aw.reward_name} · {aw.winner_points} poin
+                    </p>
                     {aw.note && <p className="mt-0.5 text-[11.5px] italic text-[#71827D]">“{aw.note}”</p>}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => revoke(aw)}
-                  className="shrink-0 text-[12px] font-medium text-red-600 hover:underline"
-                >
-                  Cabut
-                </button>
+                {!aw.is_period_winner && (
+                  <button
+                    type="button"
+                    onClick={() => revoke(aw)}
+                    className="shrink-0 text-[12px] font-medium text-red-600 hover:underline"
+                  >
+                    Cabut
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -786,7 +849,7 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
                   <th className="px-3 py-2.5">Peminjam</th>
                   <th className="px-3 py-2.5">Poin periode</th>
                   <th className="px-3 py-2.5">Saldo &amp; level</th>
-                  <th className="px-3 py-2.5 text-right">Aksi</th>
+                  {period.is_active && <th className="px-3 py-2.5 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
@@ -813,24 +876,25 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
                         {LEVEL_LABELS[row.discipline_level] || row.discipline_level}
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-right">
-                      <button
-                        type="button"
-                        className={btnPrimary}
-                        disabled={rewards.length === 0}
-                        onClick={() =>
-                          setAward({
-                            user_id: row.user_id,
-                            full_name: row.full_name,
-                            reward_id: String(rewards[0]?.reward_id ?? ''),
-                            note: '',
-                          })
-                        }
-                      >
-                        <Icon name="award" size={14} />
-                        Beri reward
-                      </button>
-                    </td>
+                    {period.is_active && (
+                      <td className="px-3 py-3 text-right">
+                        <button
+                          type="button"
+                          className={btnPrimary}
+                          onClick={() =>
+                            setAward({
+                              user_id: row.user_id,
+                              full_name: row.full_name,
+                              reward_id: String(rewards[0]?.reward_id ?? ''),
+                              note: '',
+                            })
+                          }
+                        >
+                          <Icon name="award" size={14} />
+                          Tetapkan pemenang
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -839,8 +903,8 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
         )}
       </div>
 
-      {award && (
-        <Modal title="Beri reward" onClose={() => setAward(null)}>
+      {period.is_active && award && (
+        <Modal title="Tetapkan peminjam terbaik" onClose={() => setAward(null)}>
           <form onSubmit={submitAward} className="space-y-4">
             <div className="rounded-[10px] bg-neutral-50 p-3 text-[13px]">
               <span className="text-[#71827D]">Penerima: </span>
@@ -851,9 +915,9 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
               <select
                 className={inputCls}
                 value={award.reward_id}
-                required
                 onChange={(e) => setAward({ ...award, reward_id: e.target.value })}
               >
+                {rewards.length === 0 && <option value="">Peminjam Paling Disiplin</option>}
                 {rewards.map((r) => (
                   <option key={r.reward_id} value={r.reward_id}>{r.reward_name}</option>
                 ))}
@@ -868,7 +932,7 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
                 onChange={(e) => setAward({ ...award, note: e.target.value })}
               />
             </Field>
-            <ModalActions onCancel={() => setAward(null)} saving={saving} submitLabel="Berikan" />
+            <ModalActions onCancel={() => setAward(null)} saving={saving} submitLabel="Tetapkan pemenang" />
           </form>
         </Modal>
       )}

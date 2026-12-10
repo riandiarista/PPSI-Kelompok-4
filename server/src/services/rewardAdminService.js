@@ -6,15 +6,17 @@
  *  - CRUD definisi reward (tabel rewards).
  *  - Membuat / mengubah periode reward (tabel reward_periods).
  *  - Papan peringkat poin peminjam dalam rentang periode.
- *  - Memberikan / mencabut penghargaan (tabel reward_awards).
+ *  - Menetapkan pemenang, menutup periode, dan mereset poin.
  *
- * Reward adalah apresiasi, BUKAN tukar poin: saldo poin tidak berubah.
  * Setiap perubahan dicatat ke audit_logs.
  */
 
 import db from "../config/db.js";
 import { ROLES } from "../constants/roles.js";
 import { getPointSettings, describeSettings } from "./pointSettingsService.js";
+
+const RESET_CONFIRMATION = "KONFIRMASI RESET";
+const DEFAULT_REWARD = "Peminjam Paling Disiplin";
 
 function httpError(status, message) {
   const err = new Error(message);
@@ -163,7 +165,11 @@ function parsePeriodBody(body = {}) {
   const endedAt = parseDate(body.ended_at, "tanggal selesai");
   if (endedAt < startedAt) throw httpError(400, "Tanggal selesai tidak boleh sebelum tanggal mulai");
   const isActive = body.is_active === undefined ? true : body.is_active === true;
-  return { name, startedAt, endedAt, isActive };
+  const mode = body.finalization_mode ?? "automatic";
+  if (mode !== "automatic" && mode !== "manual") {
+    throw httpError(400, "Metode penetapan pemenang tidak valid");
+  }
+  return { name, startedAt, endedAt, isActive, mode };
 }
 
 export async function createPeriod(actorId, body) {
@@ -172,13 +178,13 @@ export async function createPeriod(actorId, body) {
   try {
     await client.query("BEGIN");
     const { rows } = await client.query(
-      `INSERT INTO reward_periods (period_name, started_at, ended_at, is_active)
-       VALUES ($1, $2, $3, $4)
-       RETURNING period_id, period_name, started_at::text, ended_at::text, is_active, created_at`,
-      [p.name, p.startedAt, p.endedAt, p.isActive]
+      `INSERT INTO reward_periods (period_name, started_at, ended_at, is_active, finalization_mode)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING period_id, period_name, started_at::text, ended_at::text, is_active, finalization_mode, created_at`,
+      [p.name, p.startedAt, p.endedAt, p.isActive, p.mode]
     );
     await writeAudit(client, actorId, "create_reward_period", "reward_period", rows[0].period_id, {
-      period_name: p.name, started_at: p.startedAt, ended_at: p.endedAt, is_active: p.isActive,
+      period_name: p.name, started_at: p.startedAt, ended_at: p.endedAt, is_active: p.isActive, finalization_mode: p.mode,
     });
     await client.query("COMMIT");
     return { ...rows[0], awards: [] };
@@ -196,16 +202,24 @@ export async function updatePeriod(actorId, periodId, body) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
+    const { rows: periods } = await client.query(
+      "SELECT finalized_at FROM reward_periods WHERE period_id = $1 FOR UPDATE",
+      [id]
+    );
+    if (!periods.length) throw httpError(404, "Periode tidak ditemukan");
+    if (periods[0].finalized_at) throw httpError(409, "Periode yang sudah ditetapkan tidak dapat diubah");
+
     const { rows } = await client.query(
       `UPDATE reward_periods
-          SET period_name = $1, started_at = $2, ended_at = $3, is_active = $4
-        WHERE period_id = $5
-       RETURNING period_id, period_name, started_at::text, ended_at::text, is_active, created_at`,
-      [p.name, p.startedAt, p.endedAt, p.isActive, id]
+          SET period_name = $1, started_at = $2, ended_at = $3, is_active = $4,
+              finalization_mode = COALESCE($5, finalization_mode)
+        WHERE period_id = $6
+       RETURNING period_id, period_name, started_at::text, ended_at::text, is_active, finalization_mode, created_at`,
+      [p.name, p.startedAt, p.endedAt, p.isActive, body.finalization_mode == null ? null : p.mode, id]
     );
-    if (rows.length === 0) throw httpError(404, "Periode tidak ditemukan");
     await writeAudit(client, actorId, "update_reward_period", "reward_period", id, {
       period_name: p.name, started_at: p.startedAt, ended_at: p.endedAt, is_active: p.isActive,
+      finalization_mode: rows[0].finalization_mode,
     });
     await client.query("COMMIT");
     return rows[0];
@@ -228,13 +242,20 @@ export async function getPeriodLeaderboard(periodId, { limit = 20 } = {}) {
   const max = Math.min(100, Math.max(1, Math.floor(Number(limit)) || 20));
 
   const { rows: periodRows } = await db.query(
-    `SELECT period_id, period_name, started_at::text, ended_at::text, is_active
+    `SELECT period_id, period_name, started_at::text, ended_at::text, is_active, finalized_at::text
        FROM reward_periods WHERE period_id = $1`,
     [id]
   );
   if (periodRows.length === 0) throw httpError(404, "Periode tidak ditemukan");
 
-  const { rows } = await db.query(
+  return {
+    period: periodRows[0],
+    leaderboard: (await queryPeriodRanking(db, id, max)).map((r, idx) => ({ rank: idx + 1, ...r })),
+  };
+}
+
+async function queryPeriodRanking(client, periodId, limit, userId = null) {
+  const { rows } = await client.query(
     `SELECT u.user_id,
             u.full_name,
             u.email,
@@ -243,83 +264,114 @@ export async function getPeriodLeaderboard(periodId, { limit = 20 } = {}) {
             COUNT(pt.point_transaction_id) FILTER (WHERE pt.points_delta < 0)::int AS negative_count,
             COALESCE(ug.point_balance, 0)                                       AS current_points,
             COALESCE(ug.discipline_level, 'beginner')                           AS discipline_level
-       FROM users u
+       FROM reward_periods rp
+       JOIN users u ON u.deleted_at IS NULL AND ($4::int IS NULL OR u.user_id = $4)
        JOIN roles ro ON ro.role_id = u.role_id AND ro.role_name = $1
        JOIN point_transactions pt
          ON pt.user_id = u.user_id
-        AND pt.created_at >= ($2::date)::timestamp AT TIME ZONE 'Asia/Jakarta'
-        AND pt.created_at <  ($3::date + 1)::timestamp AT TIME ZONE 'Asia/Jakarta'
+        AND pt.transaction_type <> 'period_reset'
+        AND pt.created_at >= rp.started_at::timestamp AT TIME ZONE 'Asia/Jakarta'
+        AND pt.created_at < LEAST(
+          (rp.ended_at + 1)::timestamp AT TIME ZONE 'Asia/Jakarta',
+          rp.finalized_at
+        )
        LEFT JOIN user_gamifications ug ON ug.user_id = u.user_id
+      WHERE rp.period_id = $2
       GROUP BY u.user_id, ug.point_balance, ug.discipline_level
-      ORDER BY period_points DESC, positive_count DESC, u.full_name ASC
-      LIMIT $4`,
-    [ROLES.PEMINJAM, periodRows[0].started_at, periodRows[0].ended_at, max]
+      ORDER BY period_points DESC, positive_count DESC, u.full_name ASC, u.user_id ASC
+      LIMIT $3`,
+    [ROLES.PEMINJAM, periodId, limit, userId]
   );
 
-  return {
-    period: periodRows[0],
-    leaderboard: rows.map((r, idx) => ({ rank: idx + 1, ...r })),
-  };
+  return rows;
 }
 
 // ─── Penghargaan ────────────────────────────────────────────────────────────
 
 export async function giveAward(actorId, periodId, body = {}) {
-  const pid = parseId(periodId, "ID periode");
-  const rewardId = parseId(body.reward_id, "Reward");
-  const userId = parseId(body.user_id, "Penerima");
-  const note = parseText(body.note, "Catatan", { max: 500 });
+  return finalizePeriod(parseId(periodId, "ID periode"), {
+    actorId,
+    rewardId: body.reward_id == null ? null : parseId(body.reward_id, "Reward"),
+    userId: parseId(body.user_id, "Penerima"),
+    note: parseText(body.note, "Catatan", { max: 500 }),
+    confirmation: body.confirmation,
+  });
+}
 
+export async function finalizeExpiredRewardPeriods() {
+  const { rows } = await db.query(
+    `SELECT period_id FROM reward_periods
+      WHERE is_active AND finalization_mode = 'automatic'
+        AND ended_at < (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date
+      ORDER BY ended_at, period_id`
+  );
+  for (const { period_id: id } of rows) {
+    try {
+      await finalizePeriod(id);
+    } catch (err) {
+      console.error(`Gagal menetapkan pemenang periode ${id}:`, err.message);
+    }
+  }
+}
+
+async function finalizePeriod(periodId, manual = null) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-
-    const { rows: periodRows } = await client.query(
-      "SELECT period_name FROM reward_periods WHERE period_id = $1",
-      [pid]
+    const { rows: [period] } = await client.query(
+      `SELECT period_name, is_active, finalization_mode, finalized_at,
+              ended_at < (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date AS has_ended
+         FROM reward_periods WHERE period_id = $1 FOR UPDATE`,
+      [periodId]
     );
-    if (periodRows.length === 0) throw httpError(404, "Periode tidak ditemukan");
 
-    const { rows: rewardRows } = await client.query(
-      "SELECT reward_name FROM rewards WHERE reward_id = $1",
-      [rewardId]
-    );
-    if (rewardRows.length === 0) throw httpError(404, "Reward tidak ditemukan");
-
-    const { rows: userRows } = await client.query(
-      `SELECT u.full_name FROM users u
-         JOIN roles ro ON ro.role_id = u.role_id
-        WHERE u.user_id = $1 AND ro.role_name = $2`,
-      [userId, ROLES.PEMINJAM]
-    );
-    if (userRows.length === 0) throw httpError(404, "Penerima harus akun peminjam");
-
-    const { rows } = await client.query(
-      `INSERT INTO reward_awards (period_id, reward_id, user_id, note)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (period_id, reward_id, user_id) DO NOTHING
-       RETURNING award_id, period_id, reward_id, user_id, awarded_at, note`,
-      [pid, rewardId, userId, note]
-    );
-    if (rows.length === 0) {
-      throw httpError(409, "Peminjam ini sudah menerima reward tersebut pada periode ini");
+    if (!manual && (!period?.is_active || period.finalization_mode !== "automatic" || !period.has_ended)) {
+      await client.query("ROLLBACK");
+      return;
+    }
+    if (!period) throw httpError(404, "Periode tidak ditemukan");
+    if (!period.is_active || period.finalized_at) throw httpError(409, "Periode sudah ditutup atau tidak aktif");
+    if (manual && !period.has_ended && manual.confirmation !== RESET_CONFIRMATION) {
+      throw httpError(400, `Ketik "${RESET_CONFIRMATION}" untuk menutup periode lebih awal`);
     }
 
-    await writeAudit(client, actorId, "give_reward_award", "reward_award", rows[0].award_id, {
-      period_id: pid,
-      period_name: periodRows[0].period_name,
-      reward_id: rewardId,
-      reward_name: rewardRows[0].reward_name,
-      user_id: userId,
-      winner_name: userRows[0].full_name,
-      note,
+    // Pengembalian memperbarui gamifikasi sebelum mencatat transaksi poin.
+    // Tunggu penulisan yang sedang berjalan sebelum mengambil skor dan mereset saldo.
+    await client.query("LOCK TABLE user_gamifications IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: [closed] } = await client.query(
+      `UPDATE reward_periods SET is_active = FALSE, finalized_at = clock_timestamp()
+        WHERE period_id = $1 RETURNING finalized_at`,
+      [periodId]
+    );
+    const [winner] = await queryPeriodRanking(client, periodId, 1, manual?.userId);
+    if (manual && !winner) throw httpError(400, "Penerima harus terdaftar di papan peringkat periode");
+    const award = winner ? await savePeriodWinner(client, periodId, winner, manual) : null;
+
+    await client.query(
+      `INSERT INTO point_transactions (user_id, points_delta, transaction_type, reason, created_at)
+       SELECT user_id, -point_balance, 'period_reset', $1, statement_timestamp()
+         FROM user_gamifications WHERE point_balance <> 0`,
+      [`Reset poin periode ${period.period_name}`]
+    );
+    const { rowCount: usersReset } = await client.query(
+      `UPDATE user_gamifications SET point_balance = 0, discipline_level = DEFAULT
+        WHERE point_balance <> 0 OR discipline_level <> 'beginner'`
+    );
+
+    await writeAudit(client, manual?.actorId ?? null, "finalize_reward_period", "reward_period", periodId, {
+      period_name: period.period_name,
+      mode: manual ? "manual" : "automatic",
+      finalized_at: closed.finalized_at,
+      award_id: award?.award_id ?? null,
+      reward_id: award?.reward_id ?? null,
+      reward_name: award?.reward_name ?? null,
+      winner_user_id: winner?.user_id ?? null,
+      winner_name: winner?.full_name ?? null,
+      winner_points: winner?.period_points ?? null,
+      users_reset: usersReset,
     });
     await client.query("COMMIT");
-    return {
-      ...rows[0],
-      reward_name: rewardRows[0].reward_name,
-      winner_name: userRows[0].full_name,
-    };
+    return { ...award, finalized_at: closed.finalized_at, users_reset: usersReset };
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -328,17 +380,56 @@ export async function giveAward(actorId, periodId, body = {}) {
   }
 }
 
+async function savePeriodWinner(client, periodId, winner, manual) {
+  const rewardId = manual?.rewardId;
+  const { rows } = rewardId
+    ? await client.query("SELECT reward_id, reward_name FROM rewards WHERE reward_id = $1 FOR KEY SHARE", [rewardId])
+    : await client.query(
+      "SELECT reward_id, reward_name FROM rewards WHERE reward_name = $1 ORDER BY reward_id LIMIT 1 FOR KEY SHARE",
+      [DEFAULT_REWARD]
+    );
+  let [reward] = rows;
+  if (!reward) {
+    if (rewardId) throw httpError(404, "Reward tidak ditemukan");
+    const created = await client.query(
+      `INSERT INTO rewards (reward_name, description) VALUES ($1, $2)
+       RETURNING reward_id, reward_name`,
+      [DEFAULT_REWARD, "Diberikan kepada peminjam dengan poin tertinggi pada periode tertentu."]
+    );
+    [reward] = created.rows;
+  }
+
+  const { rows: [award] } = await client.query(
+    `INSERT INTO reward_awards
+       (period_id, reward_id, user_id, note, is_period_winner, winner_name, winner_points, winner_level, awarded_at)
+     SELECT period_id, $2, $3, $4, TRUE, $5, $6, $7, finalized_at
+       FROM reward_periods WHERE period_id = $1
+     ON CONFLICT (period_id, reward_id, user_id) DO UPDATE
+       SET is_period_winner = TRUE, winner_name = EXCLUDED.winner_name,
+           winner_points = EXCLUDED.winner_points, winner_level = EXCLUDED.winner_level,
+           awarded_at = EXCLUDED.awarded_at, note = COALESCE(EXCLUDED.note, reward_awards.note)
+     RETURNING award_id, period_id, reward_id, user_id, awarded_at, note, is_period_winner,
+               winner_name, winner_points, winner_level`,
+    [periodId, reward.reward_id, winner.user_id, manual?.note ?? null,
+      winner.full_name, winner.period_points, winner.discipline_level]
+  );
+  return { ...award, reward_name: reward.reward_name };
+}
+
 export async function revokeAward(actorId, awardId) {
   const id = parseId(awardId, "ID penghargaan");
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    const { rows } = await client.query(
-      "DELETE FROM reward_awards WHERE award_id = $1 RETURNING period_id, reward_id, user_id",
+    const { rows: [award] } = await client.query(
+      `SELECT period_id, reward_id, user_id, is_period_winner
+         FROM reward_awards WHERE award_id = $1 FOR UPDATE`,
       [id]
     );
-    if (rows.length === 0) throw httpError(404, "Penghargaan tidak ditemukan");
-    await writeAudit(client, actorId, "revoke_reward_award", "reward_award", id, rows[0]);
+    if (!award) throw httpError(404, "Penghargaan tidak ditemukan");
+    if (award.is_period_winner) throw httpError(409, "Pemenang periode yang telah ditetapkan tidak dapat dicabut");
+    await client.query("DELETE FROM reward_awards WHERE award_id = $1", [id]);
+    await writeAudit(client, actorId, "revoke_reward_award", "reward_award", id, award);
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");

@@ -333,8 +333,8 @@ export async function confirmReturn({
 
       const { rows: ptRows } = await client.query(
         `INSERT INTO point_transactions
-           (user_id, loan_id, points_delta, transaction_type, reason)
-         VALUES ($1, $2, $3, $4, $5)
+           (user_id, loan_id, points_delta, transaction_type, reason, created_at)
+         VALUES ($1, $2, $3, $4, $5, statement_timestamp())
          RETURNING point_transaction_id`,
         [
           tx.borrower_id,

@@ -114,6 +114,7 @@ const ACTION_LABELS = {
   reject_loan_request: 'Menolak peminjaman',
   handover_loan: 'Serah terima barang',
   confirm_return: 'Konfirmasi pengembalian',
+  finalize_reward_period: 'Menetapkan hasil periode dan mereset poin',
   google_registration: 'Pendaftaran akun Google',
 }
 

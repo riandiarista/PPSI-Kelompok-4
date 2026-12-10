@@ -484,6 +484,7 @@ export default function PoinRewardPage() {
                 <option value="on_time_return">Tepat Waktu (+)</option>
                 <option value="late_penalty">Penalti Terlambat (-)</option>
                 <option value="manual_adjustment">Penyesuaian Manual</option>
+                <option value="period_reset">Reset Poin Periode</option>
               </select>
             </div>
           )}
@@ -719,7 +720,7 @@ export default function PoinRewardPage() {
                         </div>
                       ) : (
                         <p className="mt-2 text-[12.5px] italic text-[#71827D]">
-                          Penilaian untuk periode ini sedang berjalan. Terus jaga kedisiplinan peminjaman Anda!
+                          {period.is_active ? 'Penilaian untuk periode ini sedang berjalan.' : 'Periode ini selesai tanpa pemenang.'}
                         </p>
                       )}
                     </div>

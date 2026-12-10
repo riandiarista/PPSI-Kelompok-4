@@ -141,7 +141,7 @@ export const getPeriodLeaderboard = handle((req) =>
   rewardAdminService.getPeriodLeaderboard(req.params.id, { limit: req.query.limit })
 );
 
-/** POST /api/points/admin/periods/:id/awards — { reward_id, user_id, note } */
+/** POST /api/points/admin/periods/:id/awards — { reward_id, user_id, note, confirmation } */
 export const giveAward = handle(
   (req) => rewardAdminService.giveAward(req.user.user_id, req.params.id, req.body),
   201
