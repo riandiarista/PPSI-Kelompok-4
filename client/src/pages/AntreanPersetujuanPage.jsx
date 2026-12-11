@@ -174,7 +174,7 @@ export default function AntreanPersetujuanPage() {
         }
 
         const today = todayWib()
-        if (target.request_status === 'approved' || target.request_status === 'rejected') {
+        if (target.decision || target.request_status === 'approved' || target.request_status === 'rejected') {
           setActiveTab('history')
         } else if (target.review_queue_date && target.review_queue_date > today) {
           setActiveTab('scheduled')
@@ -782,6 +782,7 @@ export default function AntreanPersetujuanPage() {
                               <td className="py-3.5 px-3.5 align-top">
                                 <div className="font-semibold text-[#14231F]">{item.item_name}</div>
                                 <div className="text-[11.5px] text-[#71827D]">{item.category_name}</div>
+                                {item.cart_id && <div className="text-[11.5px] text-[#71827D]">Keranjang #{item.cart_id}</div>}
                                 <div className="mt-1 text-[11.5px] text-[#4A5B56]">
                                   {formatRentang(item.planned_start_at, item.planned_end_at)} (
                                   {item.duration_days} hari)
@@ -939,6 +940,7 @@ export default function AntreanPersetujuanPage() {
                       <td className="py-3.5 px-3.5 align-top">
                         <div className="font-medium text-[#14231F]">{item.item_name}</div>
                         <div className="text-[12px] text-[#71827D]">{item.category_name}</div>
+                        {item.cart_id && <div className="text-[12px] text-[#71827D]">Keranjang #{item.cart_id}</div>}
                       </td>
 
                       {/* Kolom Jadwal Pinjam */}
@@ -970,13 +972,13 @@ export default function AntreanPersetujuanPage() {
                       <td className="py-3.5 px-3.5 align-top">
                         <div className="flex flex-col gap-1.5 items-start">
                           {/* Badge Status Permohonan */}
-                          {item.request_status === 'approved' && (
+                          {(item.decision === 'approved' || item.request_status === 'approved') && (
                             <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#D4EDDA] bg-[#EBF7EE] px-2 py-0.5 text-[11.5px] font-semibold text-[#1E7E34]">
                               <Icon name="check" size={13} />
                               Disetujui
                             </span>
                           )}
-                          {item.request_status === 'rejected' && (
+                          {(item.decision === 'rejected' || item.request_status === 'rejected') && (
                             <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#FECACA] bg-[#FEE2E2] px-2 py-0.5 text-[11.5px] font-semibold text-[#DC2626]">
                               <Icon name="x" size={13} />
                               Ditolak
@@ -1348,7 +1350,8 @@ export default function AntreanPersetujuanPage() {
           <div className="w-full max-w-lg rounded-[16px] bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-neutral-200/80 pb-3">
               <h3 className="text-[16px] font-bold text-[#14231F]">
-                Detail Pengajuan Peminjaman #{detailItem.request_id}
+                Detail Pengajuan Barang #{detailItem.request_id}
+                {detailItem.cart_id && <span className="block text-[12px] font-medium text-[#71827D]">Keranjang #{detailItem.cart_id}</span>}
               </h3>
               <button
                 type="button"

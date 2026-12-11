@@ -136,6 +136,11 @@ export const updatePeriod = handle((req) =>
   rewardAdminService.updatePeriod(req.user.user_id, req.params.id, req.body)
 );
 
+/** DELETE /api/points/admin/periods/:id */
+export const deletePeriod = handle((req) =>
+  rewardAdminService.deletePeriod(req.user.user_id, req.params.id), 204
+);
+
 /** GET /api/points/admin/periods/:id/leaderboard?limit=20 */
 export const getPeriodLeaderboard = handle((req) =>
   rewardAdminService.getPeriodLeaderboard(req.params.id, { limit: req.query.limit })

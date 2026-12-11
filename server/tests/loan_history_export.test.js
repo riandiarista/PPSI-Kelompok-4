@@ -38,6 +38,11 @@ describe("Integrasi: GET /api/loans/history/export", () => {
   const tokens = {};
   const userIds = [];
   const suffix = `${Date.now()}${Math.round(Math.random() * 1e5)}`;
+  const itemName = `Barang Ekspor Riwayat ${suffix}`;
+  let categoryId;
+  let itemId;
+  let requestId;
+  let loanId;
 
   before(async () => {
     await new Promise((resolve) => {
@@ -62,10 +67,47 @@ describe("Integrasi: GET /api/loans/history/export", () => {
       });
       tokens[role] = (await res.json()).data.token;
     }
+
+    // Gunakan data khusus untuk kedua endpoint agar perubahan dari pengujian lain tidak ikut terhitung.
+    const { rows: [category] } = await db.query(
+      "INSERT INTO item_categories (category_name) VALUES ($1) RETURNING category_id",
+      [itemName]
+    );
+    categoryId = category.category_id;
+    const { rows: [item] } = await db.query(
+      "INSERT INTO items (category_id, item_name) VALUES ($1, $2) RETURNING item_id",
+      [categoryId, itemName]
+    );
+    itemId = item.item_id;
+    const { rows: [request] } = await db.query(
+      `INSERT INTO loan_requests (borrower_id, item_id, purpose, planned_start_at, planned_end_at, request_status)
+       VALUES ($1, $2, 'Uji ekspor', NOW() - INTERVAL '5 days', NOW() - INTERVAL '3 days', 'completed')
+       RETURNING request_id`,
+      [userIds[2], itemId]
+    );
+    requestId = request.request_id;
+    const { rows: [loan] } = await db.query(
+      `INSERT INTO loan_transactions (request_id, handover_by, handover_at, due_at, transaction_status)
+       VALUES ($1, $2, NOW() - INTERVAL '5 days', NOW() - INTERVAL '3 days', 'returned') RETURNING loan_id`,
+      [requestId, userIds[0]]
+    );
+    loanId = loan.loan_id;
+    await db.query(
+      `INSERT INTO return_inspections (loan_id, confirmed_by, returned_at, return_condition, late_days)
+       VALUES ($1, $2, NOW() - INTERVAL '2 days', 'good', 1)`,
+      [loanId, userIds[0]]
+    );
   });
 
   after(async () => {
     try {
+      if (loanId) {
+        await db.query("DELETE FROM return_inspections WHERE loan_id = $1", [loanId]);
+        await db.query("DELETE FROM loan_transactions WHERE loan_id = $1", [loanId]);
+      }
+      if (requestId) await db.query("DELETE FROM loan_requests WHERE request_id = $1", [requestId]);
+      if (itemId) await db.query("DELETE FROM items WHERE item_id = $1", [itemId]);
+      if (categoryId) await db.query("DELETE FROM item_categories WHERE category_id = $1", [categoryId]);
       await db.query("UPDATE users SET deleted_at = NOW(), is_active = FALSE WHERE user_id = ANY($1::int[])", [userIds]);
     } finally {
       server.closeAllConnections?.();
@@ -91,11 +133,13 @@ describe("Integrasi: GET /api/loans/history/export", () => {
   test("Tendik & Kadep mendapat file berisi Ringkasan + Riwayat yang sesuai data riwayat", async () => {
     for (const role of ["Tendik", "Kadep"]) {
       const headers = { Authorization: `Bearer ${tokens[role]}` };
+      const search = new URLSearchParams({ search: itemName });
 
-      const history = await (await fetch(`${baseUrl}/api/loans/history`, { headers })).json();
+      const history = await (await fetch(`${baseUrl}/api/loans/history?${search}`, { headers })).json();
       const expectedLate = history.data.filter((l) => Number(l.late_days) > 0).length;
+      assert.equal(expectedLate, 1);
 
-      const res = await fetch(`${baseUrl}/api/loans/history/export?punctuality=late&group_by=borrower`, { headers });
+      const res = await fetch(`${baseUrl}/api/loans/history/export?${search}&punctuality=late&group_by=borrower`, { headers });
       assert.equal(res.status, 200);
       assert.match(res.headers.get("content-disposition"), /riwayat-peminjaman-\d{4}-\d{2}-\d{2}\.xlsx/);
 

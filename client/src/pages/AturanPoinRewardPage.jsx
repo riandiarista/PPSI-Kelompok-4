@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
@@ -134,7 +134,7 @@ export default function AturanPoinRewardPage() {
       ) : tab === 'aturan' ? (
         <AturanTab rules={rules} onChanged={loadAll} showToast={showToast} />
       ) : tab === 'periode' ? (
-        <PeriodeTab periods={periods} rewards={rewards} onChanged={loadAll} showToast={showToast} />
+        <PeriodeTab periods={periods} rewards={rewards} refreshKey={refreshKey} onChanged={loadAll} showToast={showToast} />
       ) : (
         <RewardTab rewards={rewards} onChanged={loadAll} showToast={showToast} />
       )}
@@ -511,7 +511,7 @@ function RewardTab({ rewards, onChanged, showToast }) {
 
 // ─── Tab: Periode & pemenang ────────────────────────────────────────────────
 
-function PeriodeTab({ periods, rewards, onChanged, showToast }) {
+function PeriodeTab({ periods, rewards, refreshKey, onChanged, showToast }) {
   const [form, setForm] = useState(null)
   const [saving, setSaving] = useState(false)
   const [selectedId, setSelectedId] = useState(periods[0]?.period_id ?? null)
@@ -603,6 +603,7 @@ function PeriodeTab({ periods, rewards, onChanged, showToast }) {
           key={`${selected.period_id}-${selected.started_at}-${selected.ended_at}-${selected.is_active}`}
           period={selected}
           rewards={rewards}
+          refreshKey={refreshKey}
           onEdit={() =>
             setForm({
               period_id: selected.period_id,
@@ -682,21 +683,24 @@ function PeriodeTab({ periods, rewards, onChanged, showToast }) {
   )
 }
 
-function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
-  const [board, setBoard] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+function PeriodDetail({ period, rewards, refreshKey, onEdit, onChanged, showToast }) {
+  const [result, setResult] = useState(null)
   const [award, setAward] = useState(null) // { user_id, full_name, reward_id, note }
   const [saving, setSaving] = useState(false)
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false)
+  const loaded = result?.refreshKey === refreshKey ? result : null
+  const loading = loaded === null
+  const error = loaded?.error
+  const board = loaded?.data?.leaderboard || []
+  const deleteBlockReason = loaded?.data?.period.delete_block_reason
 
   useEffect(() => {
     let cancelled = false
     api(`/points/admin/periods/${period.period_id}/leaderboard?limit=20`)
-      .then((res) => { if (!cancelled) setBoard(res.data.leaderboard) })
-      .catch((err) => { if (!cancelled) setError(err.message) })
-      .finally(() => { if (!cancelled) setLoading(false) })
+      .then((res) => { if (!cancelled) setResult({ refreshKey, data: res.data }) })
+      .catch((err) => { if (!cancelled) setResult({ refreshKey, error: err.message }) })
     return () => { cancelled = true }
-  }, [period.period_id])
+  }, [period.period_id, refreshKey])
 
   async function submitAward(e) {
     e.preventDefault()
@@ -777,12 +781,26 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
               </p>
             )}
           </div>
-          {!period.finalized_at && (
-            <button type="button" className={btnSecondary} onClick={onEdit}>
-              <Icon name="edit" size={14} />
-              Ubah periode
-            </button>
-          )}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap gap-2">
+              {!period.finalized_at && (
+                <button type="button" className={btnSecondary} onClick={onEdit}>
+                  <Icon name="edit" size={14} />
+                  Ubah periode
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${btnSecondary} text-red-600`}
+                onClick={() => setShowDeleteDialog(true)}
+                disabled={saving || deleteBlockReason !== null}
+              >
+                <Icon name="trash" size={14} />
+                Hapus periode
+              </button>
+            </div>
+            {deleteBlockReason && <p className="text-[12px] text-[#4A5B56]">{deleteBlockReason}.</p>}
+          </div>
         </div>
 
         <h3 className="mt-4 text-[13px] font-semibold text-[#14231F]">Pemenang ({period.awards.length})</h3>
@@ -903,6 +921,16 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
         )}
       </div>
 
+      {showDeleteDialog && (
+        <DeletePeriodDialog
+          period={period}
+          canDelete={deleteBlockReason === null}
+          onClose={() => setShowDeleteDialog(false)}
+          onChanged={onChanged}
+          showToast={showToast}
+        />
+      )}
+
       {period.is_active && award && (
         <Modal title="Tetapkan peminjam terbaik" onClose={() => setAward(null)}>
           <form onSubmit={submitAward} className="space-y-4">
@@ -937,6 +965,117 @@ function PeriodDetail({ period, rewards, onEdit, onChanged, showToast }) {
         </Modal>
       )}
     </div>
+  )
+}
+
+function DeletePeriodDialog({ period, canDelete, onClose, onChanged, showToast }) {
+  const dialogRef = useRef(null)
+  const cancelRef = useRef(null)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+  const status = period.finalized_at ? 'Selesai' : period.is_active ? 'Aktif' : 'Nonaktif'
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    const trigger = document.activeElement
+    dialog.showModal()
+    cancelRef.current.focus()
+    return () => {
+      dialog.close()
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus()
+    }
+  }, [])
+
+  async function confirmDelete() {
+    if (!canDelete || deleting) return
+    setDeleting(true)
+    setError('')
+    try {
+      await api(`/points/admin/periods/${period.period_id}`, { method: 'DELETE' })
+      onClose()
+      onChanged()
+      showToast('Periode berhasil dihapus')
+    } catch (err) {
+      if (err.status === 404) {
+        onClose()
+        onChanged()
+        showToast(err.message, 'error')
+      } else {
+        setError(err.message)
+        if (err.status === 409) onChanged()
+      }
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="delete-period-title"
+      aria-describedby="delete-period-description"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!deleting) onClose()
+      }}
+      className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-[20px] border border-neutral-200 bg-white p-0 text-[#14231F] shadow-xl backdrop:bg-[#14231F]/60 backdrop:backdrop-blur-sm"
+    >
+      <div className="p-5 sm:p-6">
+        <div className="flex items-start gap-3.5">
+          <span aria-hidden="true" className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-700">
+            <Icon name="trash" size={21} />
+          </span>
+          <div>
+            <h2 id="delete-period-title" className="text-[18px] font-bold">Hapus periode?</h2>
+            <p id="delete-period-description" className="mt-1 text-[13px] leading-relaxed text-[#4A5B56]">
+              Periode ini akan dihapus secara permanen.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-xl border border-neutral-200 bg-[#F6F7F5] p-4">
+          <dl className="flex items-start justify-between gap-3 border-b border-neutral-200 pb-3">
+            <div className="min-w-0">
+              <dt className="text-[12px] font-medium text-[#4A5B56]">Nama periode</dt>
+              <dd className="mt-0.5 break-words text-[14px] font-semibold">{period.period_name}</dd>
+            </div>
+            <div className="shrink-0">
+              <dt className="sr-only">Status</dt>
+              <dd className={`rounded-md px-2 py-1 text-[11px] font-semibold ${status === 'Aktif' ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-200 text-neutral-700'}`}>
+                {status}
+              </dd>
+            </div>
+          </dl>
+          <dl className="grid grid-cols-2 gap-4 pt-3">
+            <div>
+              <dt className="text-[12px] font-medium text-[#4A5B56]">Tanggal mulai</dt>
+              <dd className="mt-0.5 text-[13px] font-semibold">{formatTanggal(period.started_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-[12px] font-medium text-[#4A5B56]">Tanggal selesai</dt>
+              <dd className="mt-0.5 text-[13px] font-semibold">{formatTanggal(period.ended_at)}</dd>
+            </div>
+          </dl>
+        </div>
+
+        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-[13px] text-red-800">{error}</p>}
+      </div>
+
+      <div className="flex flex-wrap justify-end gap-2.5 border-t border-neutral-200 bg-neutral-50 px-5 py-4 sm:px-6">
+        <button ref={cancelRef} type="button" className={`${btnSecondary} min-h-10 justify-center px-4`} onClick={onClose} disabled={deleting}>
+          Batal
+        </button>
+        <button
+          type="button"
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#B91C1C] px-4 text-[13px] font-semibold text-white shadow-xs transition hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+          onClick={confirmDelete}
+          disabled={!canDelete || deleting}
+        >
+          <Icon name={deleting ? 'refresh' : 'trash'} size={15} className={deleting ? 'animate-spin' : undefined} />
+          {deleting ? 'Menghapus…' : 'Hapus periode'}
+        </button>
+      </div>
+    </dialog>
   )
 }
 

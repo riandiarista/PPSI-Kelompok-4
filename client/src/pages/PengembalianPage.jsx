@@ -328,6 +328,7 @@ export default function PengembalianPage() {
                     {/* Barang */}
                     <td className="px-3.5 py-3.5 align-top">
                       <div className="font-medium text-[#14231F]">{item.item_name}</div>
+                      {item.cart_id && <div className="text-[12px] text-[#71827D]">Keranjang #{item.cart_id}</div>}
                       <div className="text-[12px] text-[#71827D]">{item.category_name}</div>
                     </td>
 
@@ -422,6 +423,7 @@ export default function PengembalianPage() {
                 {[
                   ['Peminjam', `${returnModal.item.borrower_name} (${returnModal.item.borrower_email})`],
                   ['Barang', `${returnModal.item.item_name} — ${returnModal.item.category_name}`],
+                  ...(returnModal.item.cart_id ? [['Keranjang', `#${returnModal.item.cart_id}`]] : []),
                   ['Diserahkan', formatDateTime(returnModal.item.handover_at)],
                   ['Jatuh Tempo', formatDateTime(returnModal.item.due_at)],
                   ['Poin Saat Ini', `${returnModal.item.current_points} poin (${returnModal.item.discipline_level})`],

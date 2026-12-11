@@ -4,7 +4,7 @@
  * Tanggung jawab:
  *  - Menampilkan aturan perhitungan poin & ambang level (pengubahan: pointSettingsService).
  *  - CRUD definisi reward (tabel rewards).
- *  - Membuat / mengubah periode reward (tabel reward_periods).
+ *  - Membuat, mengubah, dan menghapus periode reward yang kosong.
  *  - Papan peringkat poin peminjam dalam rentang periode.
  *  - Menetapkan pemenang, menutup periode, dan mereset poin.
  *
@@ -26,7 +26,7 @@ function httpError(status, message) {
 
 function parseId(value, label) {
   const id = Number(value);
-  if (!Number.isInteger(id) || id <= 0) throw httpError(400, `${label} tidak valid`);
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647) throw httpError(400, `${label} tidak valid`);
   return id;
 }
 
@@ -159,6 +159,35 @@ export async function deleteReward(actorId, rewardId) {
 
 // ─── Periode reward ─────────────────────────────────────────────────────────
 
+const PERIOD_ACTIVITY = `
+  SELECT 1
+    FROM (
+      SELECT created_at AS occurred_at FROM point_transactions WHERE transaction_type <> 'period_reset'
+      UNION ALL
+      SELECT handover_at FROM loan_transactions
+      UNION ALL
+      SELECT confirmed_at FROM return_inspections
+    ) activity
+   WHERE activity.occurred_at >= rp.started_at::timestamp AT TIME ZONE 'Asia/Jakarta'
+     AND activity.occurred_at < LEAST((rp.ended_at + 1)::timestamp AT TIME ZONE 'Asia/Jakarta', rp.finalized_at)
+`;
+
+const PERIOD_DELETE_BLOCK_REASON = `CASE
+  WHEN EXISTS (${PERIOD_ACTIVITY}) THEN 'Periode sudah memiliki transaksi poin atau peminjaman'
+  WHEN EXISTS (SELECT 1 FROM reward_awards ra WHERE ra.period_id = rp.period_id)
+    THEN 'Periode sudah memiliki penghargaan'
+  WHEN EXISTS (
+    SELECT 1 FROM audit_logs al
+     WHERE al.entity_type = 'reward_period' AND al.entity_id = rp.period_id
+       AND al.action_type = 'finalize_reward_period' AND (al.details->>'users_reset')::int > 0
+  ) THEN 'Periode sudah mencatat reset poin'
+END`;
+
+async function lockPeriodActivity(client) {
+  // Urutan penulisan pengembalian adalah inspeksi, peminjaman, lalu transaksi poin.
+  await client.query("LOCK TABLE return_inspections, loan_transactions, point_transactions IN SHARE MODE");
+}
+
 function parsePeriodBody(body = {}) {
   const name = parseText(body.period_name, "Nama periode", { required: true });
   const startedAt = parseDate(body.started_at, "tanggal mulai");
@@ -236,13 +265,26 @@ export async function updatePeriod(actorId, periodId, body) {
   try {
     await client.query("BEGIN");
     await client.query("LOCK TABLE reward_periods IN SHARE ROW EXCLUSIVE MODE");
-    const { rows: periods } = await client.query(
-      "SELECT finalized_at FROM reward_periods WHERE period_id = $1 FOR UPDATE",
+    const { rows: [period] } = await client.query(
+      "SELECT started_at::text, ended_at::text, finalized_at FROM reward_periods WHERE period_id = $1 FOR UPDATE",
       [id]
     );
-    if (!periods.length) throw httpError(404, "Periode tidak ditemukan");
-    if (periods[0].finalized_at) throw httpError(409, "Periode yang sudah ditetapkan tidak dapat diubah");
+    if (!period) throw httpError(404, "Periode tidak ditemukan");
+    if (period.finalized_at) throw httpError(409, "Periode yang sudah ditetapkan tidak dapat diubah");
     await assertNoOverlappingPeriod(client, p.startedAt, p.endedAt, id);
+
+    if (period.started_at !== p.startedAt || period.ended_at !== p.endedAt) {
+      await lockPeriodActivity(client);
+      const { rowCount } = await client.query(
+        `SELECT 1 FROM reward_periods rp WHERE rp.period_id = $1 AND EXISTS (
+           ${PERIOD_ACTIVITY}
+           AND (activity.occurred_at < $2::date::timestamp AT TIME ZONE 'Asia/Jakarta'
+                OR activity.occurred_at >= ($3::date + 1)::timestamp AT TIME ZONE 'Asia/Jakarta')
+         )`,
+        [id, p.startedAt, p.endedAt]
+      );
+      if (rowCount) throw httpError(409, "Rentang tanggal harus tetap mencakup transaksi yang sudah tercatat");
+    }
 
     const { rows } = await client.query(
       `UPDATE reward_periods
@@ -266,6 +308,37 @@ export async function updatePeriod(actorId, periodId, body) {
   }
 }
 
+export async function deletePeriod(actorId, periodId) {
+  const id = parseId(periodId, "ID periode");
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE reward_periods IN ROW EXCLUSIVE MODE");
+    const { rows: [period] } = await client.query(
+      `SELECT period_name, started_at::text, ended_at::text
+         FROM reward_periods WHERE period_id = $1 FOR UPDATE`,
+      [id]
+    );
+    if (!period) throw httpError(404, "Periode tidak ditemukan");
+
+    await lockPeriodActivity(client);
+    const { rows: [{ delete_block_reason }] } = await client.query(
+      `SELECT ${PERIOD_DELETE_BLOCK_REASON} AS delete_block_reason FROM reward_periods rp WHERE rp.period_id = $1`,
+      [id]
+    );
+    if (delete_block_reason) throw httpError(409, `${delete_block_reason}. Periode tidak dapat dihapus.`);
+
+    await client.query("DELETE FROM reward_periods WHERE period_id = $1", [id]);
+    await writeAudit(client, actorId, "delete_reward_period", "reward_period", id, period);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // ─── Papan peringkat ────────────────────────────────────────────────────────
 
 /**
@@ -277,8 +350,9 @@ export async function getPeriodLeaderboard(periodId, { limit = 20 } = {}) {
   const max = Math.min(100, Math.max(1, Math.floor(Number(limit)) || 20));
 
   const { rows: periodRows } = await db.query(
-    `SELECT period_id, period_name, started_at::text, ended_at::text, is_active, finalized_at::text
-       FROM reward_periods WHERE period_id = $1`,
+    `SELECT rp.period_id, rp.period_name, rp.started_at::text, rp.ended_at::text,
+            rp.is_active, rp.finalized_at::text, ${PERIOD_DELETE_BLOCK_REASON} AS delete_block_reason
+       FROM reward_periods rp WHERE rp.period_id = $1`,
     [id]
   );
   if (periodRows.length === 0) throw httpError(404, "Periode tidak ditemukan");
@@ -353,6 +427,7 @@ async function finalizePeriod(periodId, manual = null) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
+    await client.query("LOCK TABLE reward_periods IN ROW EXCLUSIVE MODE");
     const { rows: [period] } = await client.query(
       `SELECT period_name, is_active, finalization_mode, finalized_at,
               ended_at < (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date AS has_ended

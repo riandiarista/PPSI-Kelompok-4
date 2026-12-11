@@ -1,7 +1,6 @@
 /**
  * borrowerNotificationService.js — Background job & template email HTML responsif
- * untuk memberi tahu PEMINJAM bahwa pengajuan peminjamannya telah disetujui Kadep,
- * beserta jadwal pengambilan (serah terima) dan batas pengembalian barang.
+ * untuk memberi tahu peminjam tentang perubahan status setiap barang.
  */
 
 import db from "../config/db.js";
@@ -303,24 +302,89 @@ Email otomatis dari Enventory UNP. Mohon tidak membalas email ini.`;
 
 /**
  * Mengirim email "pengajuan disetujui" ke peminjam pemilik pengajuan.
- * Hanya dikirim jika pengajuan masih berstatus 'approved' dan email peminjam ada.
  */
-export async function sendLoanApprovedNotificationToBorrowerNow({
+export function sendLoanApprovedNotificationToBorrowerNow(options) {
+  return sendBorrowerNotificationNow(options);
+}
+
+const LIFECYCLE_SUBJECTS = {
+  rejected: "Pengajuan peminjaman ditolak",
+  handed_over: "Barang telah diserahterimakan",
+  returned: "Pengembalian barang dikonfirmasi",
+};
+
+const RETURN_CONDITIONS = {
+  good: "baik",
+  minor_damage: "rusak ringan",
+  major_damage: "rusak berat",
+};
+
+function buildLifecycleEmail(event, context, clientUrl) {
+  const subject = `${LIFECYCLE_SUBJECTS[event]} – ${context.item_name}`;
+  const lines = [
+    `Halo ${context.borrower_name},`,
+    "",
+    `${LIFECYCLE_SUBJECTS[event]} untuk ${context.item_name}.`,
+    `Pengajuan barang #${context.request_id}${context.cart_id ? ` · Keranjang #${context.cart_id}` : ""}`,
+    `Jadwal peminjaman: ${formatLoanDateRangeWib(context.planned_start_at, context.planned_end_at)}`,
+  ];
+  if (event === "rejected") {
+    lines.push(`Alasan penolakan: ${context.reason}`);
+  } else if (event === "handed_over") {
+    lines.push(`Diserahkan pada: ${formatDateTimeWib(context.handover_at)}`);
+    lines.push(`Batas pengembalian: ${formatDateTimeWib(context.due_at)}`);
+  } else {
+    lines.push(`Dikembalikan pada: ${formatDateTimeWib(context.returned_at)}`);
+    lines.push(`Kondisi barang: ${RETURN_CONDITIONS[context.return_condition]}`);
+    lines.push(`Keterlambatan: ${context.late_days} hari`);
+    lines.push(`Perubahan poin: ${context.point_delta > 0 ? "+" : ""}${context.point_delta}`);
+  }
+  lines.push("", `Lihat status: ${buildBorrowerStatusUrl(context.request_id, clientUrl)}`);
+  return { subject, text: lines.join("\n") };
+}
+
+async function getLifecycleContext(requestId, client) {
+  const { rows } = await client.query(
+    `SELECT r.request_id, r.cart_id, r.borrower_id, r.planned_start_at, r.planned_end_at,
+            u.full_name AS borrower_name, u.email AS borrower_email, i.item_name,
+            ad.reason, lt.handover_at, lt.due_at, ri.returned_at, ri.return_condition, ri.late_days,
+            COALESCE((SELECT SUM(pt.points_delta)::int FROM point_transactions pt WHERE pt.loan_id = lt.loan_id
+                         AND pt.transaction_type IN ('on_time_return', 'late_penalty')), 0) AS point_delta
+       FROM loan_requests r
+       JOIN users u ON u.user_id = r.borrower_id
+       JOIN items i ON i.item_id = r.item_id
+       LEFT JOIN approval_decisions ad ON ad.request_id = r.request_id AND ad.decision = 'rejected'
+       LEFT JOIN loan_transactions lt ON lt.request_id = r.request_id
+       LEFT JOIN return_inspections ri ON ri.loan_id = lt.loan_id
+      WHERE r.request_id = $1`,
+    [requestId]
+  );
+  return rows[0];
+}
+
+async function sendBorrowerNotificationNow({
   requestId,
+  event = "approved",
   mailer = null,
   clientUrl = null,
   client = db,
 } = {}) {
   const base = { requestId, sent: 0, failed: 0, skipped: 0 };
 
-  const context = await getApprovedLoanContext(requestId, client);
+  const context = event === "approved"
+    ? await getApprovedLoanContext(requestId, client)
+    : await getLifecycleContext(requestId, client);
   if (!context) return { ...base, reason: "request_not_found" };
-  if (context.request_status !== "approved") return { ...base, reason: "request_not_approved" };
+  if (event === "approved" && !context.approved_at && context.request_status !== "approved") {
+    return { ...base, reason: "request_not_approved" };
+  }
+  const eventRecorded = { rejected: context.reason, handed_over: context.handover_at, returned: context.returned_at };
+  if (event !== "approved" && !eventRecorded[event]) return { ...base, reason: "event_not_found" };
 
   const to = String(context.borrower_email || "").trim();
   if (!to) return { ...base, reason: "borrower_email_missing" };
 
-  const emailContent = buildLoanApprovedBorrowerEmail({
+  const emailContent = event === "approved" ? buildLoanApprovedBorrowerEmail({
     requestId: context.request_id,
     borrowerName: context.borrower_name,
     approverName: context.approver_name,
@@ -332,7 +396,7 @@ export async function sendLoanApprovedNotificationToBorrowerNow({
     plannedEndAt: context.planned_end_at,
     durationDays: context.duration_days,
     statusUrl: buildBorrowerStatusUrl(context.request_id, clientUrl),
-  });
+  }) : buildLifecycleEmail(event, context, clientUrl);
 
   let result;
   try {
@@ -345,7 +409,7 @@ export async function sendLoanApprovedNotificationToBorrowerNow({
       : { ...base, sent: 1, email: to, status: "sent", messageId: sendResult?.messageId };
   } catch (err) {
     console.error(
-      `Gagal mengirim email persetujuan pengajuan #${context.request_id} ke peminjam (${to}):`,
+      `Gagal mengirim email ${event} untuk pengajuan #${context.request_id} ke peminjam (${to}):`,
       err.message
     );
     result = { ...base, failed: 1, email: to, status: "failed", error: err.message };
@@ -355,11 +419,13 @@ export async function sendLoanApprovedNotificationToBorrowerNow({
     await client
       .query(
         `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
-         VALUES (NULL, 'notify_borrower_loan_approved', 'loan_request', $1, $2)`,
+         VALUES (NULL, $1, 'loan_request', $2, $3)`,
         [
+          `notify_borrower_loan_${event}`,
           context.request_id,
           JSON.stringify({
             request_id: context.request_id,
+            cart_id: context.cart_id,
             item_name: context.item_name,
             borrower_id: context.borrower_id,
             email: to,
@@ -384,8 +450,9 @@ async function processSingleJob(job) {
   let lastResult = null;
   for (let attempt = 1; attempt <= job.maxAttempts; attempt++) {
     try {
-      lastResult = await sendLoanApprovedNotificationToBorrowerNow({
+      lastResult = await sendBorrowerNotificationNow({
         requestId: job.requestId,
+        event: job.event,
         mailer: job.mailer,
         clientUrl: job.clientUrl,
       });
@@ -426,6 +493,10 @@ function drainQueue() {
  * (background job non-blocking) setelah Kadep menyetujui pengajuan.
  */
 export function enqueueBorrowerApprovedNotification(requestId, options = {}) {
+  return enqueueBorrowerNotification(requestId, "approved", options);
+}
+
+export function enqueueBorrowerNotification(requestId, event, options = {}) {
   const reqId = Number(requestId);
   if (!Number.isInteger(reqId) || reqId <= 0) {
     return { queued: false, reason: "invalid_request_id" };
@@ -437,6 +508,7 @@ export function enqueueBorrowerApprovedNotification(requestId, options = {}) {
 
   pendingQueue.push({
     requestId: reqId,
+    event,
     mailer: options.mailer || null,
     clientUrl: options.clientUrl || null,
     maxAttempts: options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,

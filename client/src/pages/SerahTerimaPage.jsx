@@ -365,6 +365,7 @@ export default function SerahTerimaPage() {
                       {/* Barang */}
                       <td className="px-3.5 py-3.5 align-top">
                         <div className="font-medium text-[#14231F]">{item.item_name}</div>
+                        {item.cart_id && <div className="text-[12px] text-[#71827D]">Keranjang #{item.cart_id}</div>}
                         <div className="text-[12px] text-[#71827D]">{item.category_name}</div>
                       </td>
 
@@ -481,6 +482,7 @@ export default function SerahTerimaPage() {
               {[
                 ['Peminjam', `${confirmModal.item.borrower_name} (${confirmModal.item.borrower_email})`],
                 ['Barang', `${confirmModal.item.item_name} — ${confirmModal.item.category_name}`],
+                ...(confirmModal.item.cart_id ? [['Keranjang', `#${confirmModal.item.cart_id}`]] : []),
                 ['Jadwal', formatRentang(confirmModal.item.planned_start_at, confirmModal.item.planned_end_at)],
                 ['Durasi', `${confirmModal.item.duration_days} hari`],
                 ['Jatuh Tempo', confirmModal.item.due_at ? formatDateTime(confirmModal.item.due_at) : formatTanggal(String(confirmModal.item.planned_end_at).slice(0, 10))],

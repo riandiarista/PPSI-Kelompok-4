@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
@@ -128,6 +128,7 @@ export default function StatusNotifikasiPage() {
     borrowed: 0,
     returned: 0,
     rejected: 0,
+    cancelled: 0,
   })
   const [loadingLoans, setLoadingLoans] = useState(true)
 
@@ -149,6 +150,7 @@ export default function StatusNotifikasiPage() {
 
   // Deep-link dari CTA email "Lihat Status Peminjaman" (?request_id=123)
   const [searchParams, setSearchParams] = useSearchParams()
+  const cartFilter = searchParams.get('cart_id')
   const deepLinkIdRef = useRef(Number(searchParams.get('request_id') || searchParams.get('requestId')) || null)
 
   const openDeepLinkTarget = (data) => {
@@ -173,7 +175,9 @@ export default function StatusNotifikasiPage() {
   const fetchLoans = async () => {
     setLoadingLoans(true)
     try {
-      const res = await api(`/loans/my-requests?tab=${subTab}&search=${encodeURIComponent(search)}`)
+      const params = new URLSearchParams({ tab: subTab, search })
+      if (cartFilter) params.set('cart_id', cartFilter)
+      const res = await api(`/loans/my-requests?${params}`)
       if (res?.success) {
         setLoans(res.data || [])
         if (res.counts) setCounts(res.counts)
@@ -203,7 +207,7 @@ export default function StatusNotifikasiPage() {
 
   useEffect(() => {
     fetchLoans()
-  }, [subTab, search])
+  }, [subTab, search, cartFilter])
 
   // Muat notifikasi sejak awal agar badge angka langsung tampil sebelum tab Notifikasi & Pengingat ditekan
   useEffect(() => {
@@ -234,6 +238,12 @@ export default function StatusNotifikasiPage() {
 
   // Hitung jumlah notifikasi belum dibaca / total
   const notifCount = notifications.length
+  const loanGroups = new Map()
+  for (const loan of loans) {
+    const key = loan.cart_id ? `cart-${loan.cart_id}` : `request-${loan.request_id}`
+    if (!loanGroups.has(key)) loanGroups.set(key, [])
+    loanGroups.get(key).push(loan)
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -334,6 +344,7 @@ export default function StatusNotifikasiPage() {
                 { key: 'borrowed', label: 'Sedang Dipinjam', count: counts.borrowed },
                 { key: 'returned', label: 'Selesai', count: counts.returned },
                 { key: 'rejected', label: 'Ditolak', count: counts.rejected },
+                { key: 'cancelled', label: 'Dibatalkan', count: counts.cancelled },
               ].map((pill) => (
                 <button
                   key={pill.key}
@@ -363,13 +374,26 @@ export default function StatusNotifikasiPage() {
               </span>
               <input
                 type="text"
-                placeholder="Cari nama barang..."
+                placeholder="Cari barang atau nomor keranjang"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full rounded-[10px] border border-border-subtle bg-white py-1.5 pl-9 pr-3 text-[13px] text-dark placeholder:text-muted focus:border-[#1E3F70] focus:outline-none focus:ring-2 focus:ring-[#1E3F70]/15"
               />
             </div>
           </div>
+
+          {cartFilter && (
+            <div className="flex items-center justify-between gap-3 rounded-[10px] bg-[#EFF6FF] px-4 py-2.5 text-[13px] text-[#1E3F70]">
+              <span className="font-semibold">Keranjang #{cartFilter}</span>
+              <button type="button" className="underline" onClick={() => {
+                const next = new URLSearchParams(searchParams)
+                next.delete('cart_id')
+                setSearchParams(next)
+              }}>
+                Tampilkan semua keranjang
+              </button>
+            </div>
+          )}
 
           {/* List Card Peminjaman */}
           {loadingLoans ? (
@@ -384,119 +408,138 @@ export default function StatusNotifikasiPage() {
               </div>
               <p className="text-[15px] font-bold text-dark">Belum ada pengajuan peminjaman</p>
               <p className="mt-1 max-w-sm text-[13px] text-muted">
-                {subTab !== 'all' || search
+                {subTab !== 'all' || search || cartFilter
                   ? 'Tidak ada pengajuan yang sesuai dengan filter atau kata kunci saat ini.'
                   : 'Anda belum pernah mengajukan peminjaman. Buka menu Katalog Barang untuk mulai meminjam.'}
               </p>
             </div>
           ) : (
             <div className="grid gap-4">
-              {loans.map((loan) => {
-                const badge = STATUS_BADGE[loan.current_status] || STATUS_BADGE.pending
-                return (
-                  <div
-                    key={loan.request_id}
-                    className="flex flex-col justify-between gap-4 rounded-[14px] border border-border-subtle bg-white p-5 shadow-sm transition hover:border-neutral-300 sm:flex-row sm:items-center"
-                  >
-                    <div className="flex flex-1 flex-col gap-2">
-                      {/* Baris Nama & Status */}
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <h3 className="text-[16px] font-bold text-dark">{loan.item_name}</h3>
-                        <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-[11.5px] font-medium text-neutral-600">
-                          {loan.category_name}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-semibold ${badge.badgeClass}`}
-                        >
-                          <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
-                          {badge.label}
-                        </span>
+              {[...loanGroups].map(([key, group]) => (
+                <section key={key} className="grid gap-3">
+                  {group[0].cart_id && (
+                    <header className="rounded-[12px] border border-border-subtle bg-[#F6F7F5] px-5 py-3">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <h2 className="text-[15px] font-bold text-dark">Keranjang #{group[0].cart_id}</h2>
+                        <span className="text-[12px] text-muted">{group.length} barang ditampilkan</span>
                       </div>
-
-                      {/* Detail Waktu & Keperluan */}
-                      <div className="grid grid-cols-1 gap-1 text-[13px] text-muted sm:grid-cols-2 sm:gap-x-4">
-                        <div className="flex items-center gap-1.5">
-                          <Icon name="calendar" size={14} className="text-neutral-400" />
-                          <span>
-                            Jadwal:{' '}
-                            <strong className="font-semibold text-dark">
-                              {formatRentang(loan.planned_start_at, loan.planned_end_at)}
-                            </strong>
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Icon name="clock" size={14} className="text-neutral-400" />
-                          <span>
-                            Diajukan pada: {formatDateTime(loan.submitted_at)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {loan.purpose && (
-                        <p className="mt-1 line-clamp-2 text-[13px] text-neutral-600">
-                          <span className="font-medium text-dark">Keperluan:</span> {loan.purpose}
-                        </p>
-                      )}
-
-                      {/* Kotak Catatan Kontekstual */}
-                      {loan.current_status === 'approved' && (
-                        <div className="mt-2 flex items-start gap-2.5 rounded-[10px] bg-[#EFF6FF] p-3 text-[12.5px] text-[#1E40AF]">
-                          <Icon name="check-circle" size={17} className="mt-0.5 shrink-0 text-[#2563EB]" />
-                          <div>
-                            <p className="font-semibold">Siap diambil di Laboratorium!</p>
-                            <p className="mt-0.5 leading-relaxed text-[#1E3A8A]">
-                              Pengajuan telah disetujui oleh Ketua Departemen. Silakan temui Tendik untuk serah terima barang fisik.
-                            </p>
-                          </div>
-                        </div>
-                      )}
-
-                      {loan.current_status === 'borrowed' && loan.due_at && (
-                        <div className="mt-2 flex items-start gap-2.5 rounded-[10px] bg-[#EBF7EE] p-3 text-[12.5px] text-[#166534]">
-                          <Icon name="clock" size={17} className="mt-0.5 shrink-0 text-[#16A34A]" />
-                          <div>
-                            <p className="font-semibold">Barang sedang dalam masa pinjam</p>
-                            <p className="mt-0.5 leading-relaxed">
-                              Batas pengembalian (jatuh tempo):{' '}
-                              <strong>{formatDateTime(loan.due_at)}</strong>. Harap kembalikan tepat waktu untuk menjaga poin Anda.
-                            </p>
-                          </div>
-                        </div>
-                      )}
-
-                      {loan.current_status === 'rejected' && loan.rejection_reason && (
-                        <div className="mt-2 flex items-start gap-2.5 rounded-[10px] bg-red-50 p-3 text-[12.5px] text-red-800">
-                          <Icon name="alert-circle" size={17} className="mt-0.5 shrink-0 text-red-600" />
-                          <div>
-                            <p className="font-semibold">Alasan Penolakan dari Ketua Departemen:</p>
-                            <p className="mt-0.5 leading-relaxed text-red-700">{loan.rejection_reason}</p>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Tombol Aksi */}
-                    <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:items-end">
-                      <button
-                        onClick={() => setSelectedLoan(loan)}
-                        className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-subtle bg-white px-3.5 py-2 text-[12.5px] font-semibold text-dark shadow-sm hover:bg-neutral-50 active:scale-[0.98]"
+                      <p className="mt-1 break-words text-[13px] text-muted">{group[0].purpose}</p>
+                    </header>
+                  )}
+                  {group.map((loan) => {
+                    const badge = STATUS_BADGE[loan.current_status] || STATUS_BADGE.pending
+                    return (
+                      <div
+                        key={loan.request_id}
+                        className="flex flex-col justify-between gap-4 rounded-[14px] border border-border-subtle bg-white p-5 shadow-sm transition hover:border-neutral-300 sm:flex-row sm:items-center"
                       >
-                        Detail Alur
-                      </button>
+                        <div className="flex flex-1 flex-col gap-2">
+                          {/* Baris Nama & Status */}
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <h3 className="text-[16px] font-bold text-dark">{loan.item_name}</h3>
+                            <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-[11.5px] font-medium text-neutral-600">
+                              {loan.category_name}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-semibold ${badge.badgeClass}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
+                              {badge.label}
+                            </span>
+                          </div>
 
-                      {loan.current_status === 'pending' && (
-                        <button
-                          onClick={() => setCancelModal({ open: true, item: loan, loading: false })}
-                          className="inline-flex items-center gap-1 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-700 hover:bg-red-100"
-                        >
-                          <Icon name="trash" size={14} />
-                          Batalkan
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
+                          {/* Detail Waktu & Keperluan */}
+                          <div className="grid grid-cols-1 gap-1 text-[13px] text-muted sm:grid-cols-2 sm:gap-x-4">
+                            <div className="flex items-center gap-1.5">
+                              <Icon name="calendar" size={14} className="text-neutral-400" />
+                              <span>
+                                Jadwal:{' '}
+                                <strong className="font-semibold text-dark">
+                                  {formatRentang(loan.planned_start_at, loan.planned_end_at)}
+                                </strong>
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Icon name="clock" size={14} className="text-neutral-400" />
+                              <span>
+                                Diajukan pada: {formatDateTime(loan.submitted_at)}
+                              </span>
+                            </div>
+                          </div>
+
+                          {!loan.cart_id && loan.purpose && (
+                            <p className="mt-1 line-clamp-2 text-[13px] text-neutral-600">
+                              <span className="font-medium text-dark">Keperluan:</span> {loan.purpose}
+                            </p>
+                          )}
+
+                          {/* Kotak Catatan Kontekstual */}
+                          {loan.current_status === 'approved' && (
+                            <div className="mt-2 flex items-start gap-2.5 rounded-[10px] bg-[#EFF6FF] p-3 text-[12.5px] text-[#1E40AF]">
+                              <Icon name="check-circle" size={17} className="mt-0.5 shrink-0 text-[#2563EB]" />
+                              <div>
+                                <p className="font-semibold">Siap diambil di Laboratorium!</p>
+                                <p className="mt-0.5 leading-relaxed text-[#1E3A8A]">
+                                  Pengajuan telah disetujui oleh Ketua Departemen. Silakan temui Tendik untuk serah terima barang fisik.
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
+                          {['borrowed', 'overdue'].includes(loan.current_status) && loan.due_at && (
+                            <div className="mt-2 flex items-start gap-2.5 rounded-[10px] bg-[#EBF7EE] p-3 text-[12.5px] text-[#166534]">
+                              <Icon name="clock" size={17} className="mt-0.5 shrink-0 text-[#16A34A]" />
+                              <div>
+                                <p className="font-semibold">Barang sedang dalam masa pinjam</p>
+                                <p className="mt-0.5 leading-relaxed">
+                                  Batas pengembalian (jatuh tempo):{' '}
+                                  <strong>{formatDateTime(loan.due_at)}</strong>. Harap kembalikan tepat waktu untuk menjaga poin Anda.
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
+                          {loan.current_status === 'returned' && loan.point_delta != null && (
+                            <p className="text-[13px] text-muted">
+                              Perubahan poin barang ini <strong className="text-dark">{loan.point_delta > 0 ? '+' : ''}{loan.point_delta}</strong>
+                            </p>
+                          )}
+
+                          {loan.current_status === 'rejected' && loan.rejection_reason && (
+                            <div className="mt-2 flex items-start gap-2.5 rounded-[10px] bg-red-50 p-3 text-[12.5px] text-red-800">
+                              <Icon name="alert-circle" size={17} className="mt-0.5 shrink-0 text-red-600" />
+                              <div>
+                                <p className="font-semibold">Alasan Penolakan dari Ketua Departemen:</p>
+                                <p className="mt-0.5 leading-relaxed text-red-700">{loan.rejection_reason}</p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Tombol Aksi */}
+                        <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:items-end">
+                          <button
+                            onClick={() => setSelectedLoan(loan)}
+                            className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-subtle bg-white px-3.5 py-2 text-[12.5px] font-semibold text-dark shadow-sm hover:bg-neutral-50 active:scale-[0.98]"
+                          >
+                            Detail Alur
+                          </button>
+
+                          {loan.current_status === 'pending' && (
+                            <button
+                              onClick={() => setCancelModal({ open: true, item: loan, loading: false })}
+                              className="inline-flex items-center gap-1 rounded-[10px] border border-red-200 bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-700 hover:bg-red-100"
+                            >
+                              <Icon name="trash" size={14} />
+                              Batalkan
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </section>
+              ))}
             </div>
           )}
         </div>
@@ -572,7 +615,9 @@ export default function StatusNotifikasiPage() {
                         </span>
                       </div>
                       <p className="text-[13px] leading-relaxed text-neutral-700">{n.message}</p>
-                      <p className="mt-1 text-[11.5px] text-neutral-400">{formatDateTime(n.date)}</p>
+                      <p className="mt-1 text-[11.5px] text-muted">
+                        {n.cart_id && `Keranjang #${n.cart_id} · `}{formatDateTime(n.date)}
+                      </p>
                     </div>
                   </div>
                 )
@@ -590,7 +635,9 @@ export default function StatusNotifikasiPage() {
             <div className="flex items-center justify-between border-b border-border-subtle px-6 py-4">
               <div>
                 <h3 className="text-[16px] font-bold text-dark">Rincian Alur Peminjaman</h3>
-                <p className="text-[12.5px] text-muted">ID Pengajuan #{selectedLoan.request_id}</p>
+                <p className="text-[12.5px] text-muted">
+                  {selectedLoan.cart_id && `Keranjang #${selectedLoan.cart_id} · `}Pengajuan barang #{selectedLoan.request_id}
+                </p>
               </div>
               <button
                 onClick={() => setSelectedLoan(null)}
@@ -683,7 +730,7 @@ export default function StatusNotifikasiPage() {
                         Batas jatuh tempo: <strong>{formatDateTime(selectedLoan.due_at)}</strong>
                       </p>
                     </div>
-                  ) : selectedLoan.decision === 'approved' ? (
+                  ) : selectedLoan.current_status === 'approved' ? (
                     <p className="text-[12px] text-blue-700">
                       Menunggu serah terima barang di laboratorium oleh Tendik
                     </p>
@@ -710,6 +757,11 @@ export default function StatusNotifikasiPage() {
                         Kondisi: <strong>{selectedLoan.return_condition}</strong>
                         {selectedLoan.late_days > 0 && ` (Terlambat ${selectedLoan.late_days} hari)`}
                       </p>
+                      {selectedLoan.point_delta != null && (
+                        <p className="text-[12px] text-dark">
+                          Perubahan poin <strong>{selectedLoan.point_delta > 0 ? '+' : ''}{selectedLoan.point_delta}</strong>
+                        </p>
+                      )}
                     </div>
                   ) : (
                     <p className="text-[12px] text-neutral-400">Belum dikembalikan</p>

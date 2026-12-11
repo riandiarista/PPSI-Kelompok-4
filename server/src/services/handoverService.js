@@ -11,6 +11,7 @@
 
 import db from "../config/db.js";
 import { WIB_OFFSET, dueAtFromPlannedEnd } from "../constants/loanRules.js";
+import { enqueueBorrowerNotification } from "./borrowerNotificationService.js";
 
 // Serah terima paling cepat H-1 (00:00 WIB sehari sebelum tanggal mulai)
 const EARLY_HANDOVER_MS = 24 * 60 * 60 * 1000;
@@ -62,6 +63,7 @@ export async function getApprovedPendingHandover({ now = new Date() } = {}) {
   const { rows } = await db.query(
     `SELECT
        r.request_id,
+       r.cart_id,
        r.borrower_id,
        u.full_name   AS borrower_name,
        u.email       AS borrower_email,
@@ -156,10 +158,15 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
   try {
     await client.query("BEGIN");
 
-    // Kunci baris pengajuan dan item sekaligus
+    // Gunakan urutan penguncian yang sama dengan persetujuan.
+    await client.query(
+      "SELECT item_id FROM items WHERE item_id = (SELECT item_id FROM loan_requests WHERE request_id = $1) FOR UPDATE",
+      [reqId]
+    );
     const { rows: loanRows } = await client.query(
       `SELECT
          r.request_id,
+         r.cart_id,
          r.borrower_id,
          r.item_id,
          r.purpose,
@@ -172,7 +179,7 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
        FROM loan_requests r
        JOIN items i ON i.item_id = r.item_id
        WHERE r.request_id = $1
-         FOR UPDATE OF r, i`,
+         FOR UPDATE OF r`,
       [reqId]
     );
 
@@ -319,6 +326,7 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
         transaction.loan_id,
         JSON.stringify({
           request_id:   reqId,
+          cart_id:      loan.cart_id,
           item_id:      loan.item_id,
           item_name:    loan.item_name,
           borrower_id:  loan.borrower_id,
@@ -332,10 +340,12 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
     );
 
     await client.query("COMMIT");
+    enqueueBorrowerNotification(reqId, "handed_over");
 
     return {
       loan_id:            transaction.loan_id,
       request_id:         reqId,
+      cart_id:            loan.cart_id,
       item_id:            loan.item_id,
       item_name:          loan.item_name,
       borrower_id:        loan.borrower_id,
@@ -377,7 +387,7 @@ export async function cancelExpiredHandover({ requestId, tendikId, reason = "", 
     await client.query("BEGIN");
 
     const { rows } = await client.query(
-      `SELECT r.request_id, r.borrower_id, r.item_id, r.request_status, r.planned_end_at, i.item_name
+      `SELECT r.request_id, r.cart_id, r.borrower_id, r.item_id, r.request_status, r.planned_end_at, i.item_name
          FROM loan_requests r
          JOIN items i ON i.item_id = r.item_id
         WHERE r.request_id = $1
@@ -416,6 +426,7 @@ export async function cancelExpiredHandover({ requestId, tendikId, reason = "", 
         tendikId,
         reqId,
         JSON.stringify({
+          cart_id:     loan.cart_id,
           item_id:     loan.item_id,
           item_name:   loan.item_name,
           borrower_id: loan.borrower_id,
@@ -425,7 +436,7 @@ export async function cancelExpiredHandover({ requestId, tendikId, reason = "", 
     );
 
     await client.query("COMMIT");
-    return { request_id: reqId, item_name: loan.item_name, request_status: "cancelled" };
+    return { request_id: reqId, cart_id: loan.cart_id, item_name: loan.item_name, request_status: "cancelled" };
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;

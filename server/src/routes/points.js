@@ -60,6 +60,7 @@ router.delete("/admin/rewards/:id", kadepOnly, pointsController.deleteReward);
 
 router.post("/admin/periods", kadepOnly, pointsController.createPeriod);
 router.put("/admin/periods/:id", kadepOnly, pointsController.updatePeriod);
+router.delete("/admin/periods/:id", kadepOnly, pointsController.deletePeriod);
 router.get("/admin/periods/:id/leaderboard", kadepOnly, pointsController.getPeriodLeaderboard);
 router.post("/admin/periods/:id/awards", kadepOnly, pointsController.giveAward);
 

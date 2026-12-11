@@ -2,7 +2,7 @@ import db from "../config/db.js";
 import { LOAN_RULES, WIB_OFFSET } from "../constants/loanRules.js";
 import { enqueueNewLoanNotification } from "./kadepNotificationService.js";
 import { enqueueLoanApprovedNotification } from "./tendikNotificationService.js";
-import { enqueueBorrowerApprovedNotification } from "./borrowerNotificationService.js";
+import { enqueueBorrowerApprovedNotification, enqueueBorrowerNotification } from "./borrowerNotificationService.js";
 
 /**
  * Validasi ketersediaan barang dan bentrok jadwal peminjaman (#24).
@@ -93,7 +93,7 @@ export function reviewQueueDate(submittedDate) {
  */
 export function parseLoanPeriod({ item_id, borrow_date, duration_days }, now = new Date()) {
   const itemId = Number(item_id);
-  if (!Number.isInteger(itemId) || itemId <= 0) {
+  if (!["number", "string"].includes(typeof item_id) || !Number.isInteger(itemId) || itemId <= 0 || itemId > 2147483647) {
     throw httpError(400, "Barang yang diajukan tidak valid");
   }
 
@@ -105,7 +105,7 @@ export function parseLoanPeriod({ item_id, borrow_date, duration_days }, now = n
   }
 
   const duration = Number(duration_days);
-  if (!Number.isInteger(duration) || duration < 1 || duration > LOAN_RULES.MAX_DURATION_DAYS) {
+  if (!["number", "string"].includes(typeof duration_days) || !Number.isInteger(duration) || duration < 1 || duration > LOAN_RULES.MAX_DURATION_DAYS) {
     throw httpError(400, `Durasi peminjaman harus 1 sampai ${LOAN_RULES.MAX_DURATION_DAYS} hari`);
   }
 
@@ -230,13 +230,22 @@ export async function checkAvailability({ item_id, borrow_date, duration_days, b
   };
 }
 
-/**
- * Membuat pengajuan peminjaman setelah lolos validasi ketersediaan & bentrok jadwal.
- * Baris barang dikunci (FOR UPDATE) selama transaksi, jadi dua pengajuan yang
- * dikirim bersamaan untuk barang yang sama diperiksa satu per satu.
- */
 export async function createLoanRequest({ item_id, purpose, borrow_date, duration_days, borrowerId }) {
-  const text = String(purpose || "").trim();
+  const cart = await createLoanCart({
+    borrowerId,
+    purpose,
+    items: [{ item_id, borrow_date, duration_days }],
+  });
+  return {
+    ...cart.items[0],
+    review_queue_date: cart.review_queue_date,
+    queued_next_workday: cart.queued_next_workday,
+  };
+}
+
+/** Membuat satu keranjang beserta semua pengajuan barang dalam satu transaksi database. */
+export async function createLoanCart({ borrowerId, purpose, items }) {
+  const text = typeof purpose === "string" ? purpose.trim() : "";
   if (!text) {
     throw httpError(400, "Keperluan peminjaman wajib diisi");
   }
@@ -244,60 +253,95 @@ export async function createLoanRequest({ item_id, purpose, borrow_date, duratio
     throw httpError(400, `Keperluan maksimal ${LOAN_RULES.MAX_PURPOSE_LENGTH} karakter`);
   }
 
+  if (!Array.isArray(items) || items.length === 0) {
+    throw httpError(400, "Tambahkan minimal satu barang ke keranjang");
+  }
+
   const now = new Date();
-  const period = parseLoanPeriod({ item_id, borrow_date, duration_days }, now);
+  const itemIds = new Set();
+  const periods = items.map((item, index) => {
+    try {
+      const period = parseLoanPeriod(item || {}, now);
+      if (itemIds.has(period.itemId)) {
+        throw httpError(400, "Barang yang sama hanya dapat dimasukkan sekali dalam satu keranjang");
+      }
+      itemIds.add(period.itemId);
+      return period;
+    } catch (err) {
+      if (err.status !== 400) throw err;
+      throw httpError(400, `Barang ke-${index + 1}: ${err.message}`, {
+        item_id: item?.item_id,
+      });
+    }
+  });
+
+  const today = todayWib(now);
+  const queueDate = reviewQueueDate(today);
+  const requests = [];
 
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SELECT 1 FROM items WHERE item_id = $1 FOR UPDATE", [period.itemId]);
-
-    const evaluation = await evaluateAvailability(client, { ...period, borrowerId });
-    if (!evaluation.available) {
-      throw httpError(409, evaluation.reason, { conflicts: evaluation.conflicts });
-    }
-
-    const queueDate = reviewQueueDate(todayWib(now));
-    const { rows } = await client.query(
-      `INSERT INTO loan_requests
-         (borrower_id, item_id, purpose, planned_start_at, planned_end_at, review_queue_date)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING request_id, item_id, purpose, planned_start_at, planned_end_at,
-                 submitted_at, review_queue_date, request_status`,
-      [borrowerId, period.itemId, text, period.start, period.end, queueDate]
-    );
-    const request = rows[0];
-
+    // Urutan penguncian seragam meskipun urutan barang di setiap keranjang berbeda.
     await client.query(
-      `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
-       VALUES ($1, 'create_loan_request', 'loan_request', $2, $3)`,
-      [
-        borrowerId,
-        request.request_id,
-        JSON.stringify({
+      "SELECT item_id FROM items WHERE item_id = ANY($1::int[]) ORDER BY item_id FOR UPDATE",
+      [[...itemIds]]
+    );
+
+    const { rows: [cart] } = await client.query(
+      `INSERT INTO loan_carts (borrower_id) VALUES ($1) RETURNING cart_id, submitted_at`,
+      [borrowerId]
+    );
+
+    for (const period of periods) {
+      const evaluation = await evaluateAvailability(client, { ...period, borrowerId }).catch((err) => {
+        if (err.status === 404) err.item_id = period.itemId;
+        throw err;
+      });
+      const { item, available, reason, conflicts, pending_overlaps } = evaluation;
+      if (!available) {
+        throw httpError(409, `${item.item_name}: ${reason}`, { item_id: item.item_id, conflicts });
+      }
+
+      const { rows: [request] } = await client.query(
+        `INSERT INTO loan_requests
+           (cart_id, borrower_id, item_id, purpose, planned_start_at, planned_end_at, review_queue_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING request_id, cart_id, item_id, purpose, planned_start_at, planned_end_at,
+                   submitted_at, request_status`,
+        [cart.cart_id, borrowerId, period.itemId, text, period.start, period.end, queueDate]
+      );
+
+      await client.query(
+        `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
+         VALUES ($1, 'create_loan_request', 'loan_request', $2, $3)`,
+        [borrowerId, request.request_id, JSON.stringify({
+          cart_id: cart.cart_id,
           item_id: period.itemId,
-          item_name: evaluation.item.item_name,
+          item_name: item.item_name,
           borrow_date: period.borrowDate,
           duration_days: period.durationDays,
-          pending_overlaps: evaluation.pending_overlaps,
-        }),
-      ]
-    );
+          pending_overlaps,
+        })]
+      );
+
+      requests.push({
+        ...request,
+        item_name: item.item_name,
+        category_name: item.category_name,
+        duration_days: period.durationDays,
+        pending_overlaps,
+      });
+    }
 
     await client.query("COMMIT");
-
-    // Jadwalkan pengiriman notifikasi email ke Kadep secara asynchronous (background job)
-    enqueueNewLoanNotification(request.request_id);
+    for (const request of requests) enqueueNewLoanNotification(request.request_id);
 
     return {
-      ...request,
-      // review_queue_date dari pg berupa Date lokal; kirim sebagai YYYY-MM-DD
+      ...cart,
+      items: requests,
       review_queue_date: queueDate,
-      item_name: evaluation.item.item_name,
-      category_name: evaluation.item.category_name,
-      duration_days: period.durationDays,
-      pending_overlaps: evaluation.pending_overlaps,
-      queued_next_workday: queueDate !== todayWib(now),
+      queued_next_workday: queueDate !== today,
     };
   } catch (err) {
     await client.query("ROLLBACK");
@@ -340,7 +384,7 @@ export async function getApprovalQueue({ tab = "queue", actorUserId, now = new D
     params.push(today);
     dateCondition = `AND r.review_queue_date > $${params.length}::date`;
   } else if (selectedTab === "history") {
-    statusCondition = "r.request_status IN ('approved', 'rejected')";
+    statusCondition = "(ad.decision IS NOT NULL OR r.request_status IN ('approved', 'rejected'))";
     orderClause = "ORDER BY COALESCE(ad.decided_at, r.submitted_at) DESC, r.request_id DESC";
   } else if (selectedTab === "all") {
     statusCondition = "1=1";
@@ -354,6 +398,7 @@ export async function getApprovalQueue({ tab = "queue", actorUserId, now = new D
   const query = `
     SELECT
       r.request_id,
+      r.cart_id,
       r.borrower_id,
       u.full_name AS borrower_name,
       u.email AS borrower_email,
@@ -408,8 +453,9 @@ export async function getApprovalQueue({ tab = "queue", actorUserId, now = new D
     SELECT
       COUNT(*) FILTER (WHERE r.request_status = 'pending' AND (r.review_queue_date IS NULL OR r.review_queue_date <= $1::date))::int AS ready_count,
       COUNT(*) FILTER (WHERE r.request_status = 'pending' AND r.review_queue_date > $1::date)::int AS scheduled_count,
-      COUNT(*) FILTER (WHERE r.request_status IN ('approved', 'rejected'))::int AS history_count
+      COUNT(*) FILTER (WHERE ad.decision IS NOT NULL OR r.request_status IN ('approved', 'rejected'))::int AS history_count
     FROM loan_requests r
+    LEFT JOIN approval_decisions ad ON ad.request_id = r.request_id
   `;
 
   const [{ rows }, { rows: countRows }] = await Promise.all([
@@ -464,6 +510,7 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
   const query = `
     SELECT
       r.request_id,
+      r.cart_id,
       r.borrower_id,
       u.full_name AS borrower_name,
       u.email AS borrower_email,
@@ -664,6 +711,7 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
 
       return {
         request_id: it.request_id,
+        cart_id: it.cart_id,
         borrower_id: it.borrower_id,
         borrower_name: it.borrower_name,
         borrower_email: it.borrower_email,
@@ -761,7 +809,7 @@ export async function getLoanHistory({ search = "", sortBy = "returned_at", sort
   }
 
   const { rows } = await db.query(
-    `SELECT lt.loan_id, r.request_id, r.borrower_id, r.item_id,
+    `SELECT lt.loan_id, r.request_id, r.cart_id, r.borrower_id, r.item_id,
             i.item_name, i.category_id, c.category_name,
             u.full_name AS borrower_name, u.email AS borrower_email,
             lt.handover_at, lt.due_at, lt.transaction_status,
@@ -830,7 +878,7 @@ export async function getLateLoanReport({
   }
 
   const { rows } = await db.query(
-    `SELECT lt.loan_id, r.request_id, r.borrower_id, r.item_id,
+    `SELECT lt.loan_id, r.request_id, r.cart_id, r.borrower_id, r.item_id,
             i.item_name, c.category_name,
             u.full_name AS borrower_name, u.email AS borrower_email,
             lt.handover_at, lt.due_at, lt.transaction_status,
@@ -886,15 +934,21 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
   try {
     await client.query("BEGIN");
 
+    // Kunci barang sebelum pengajuan agar persetujuan bersamaan untuk barang yang sama berurutan.
+    await client.query(
+      "SELECT item_id FROM items WHERE item_id = (SELECT item_id FROM loan_requests WHERE request_id = $1) FOR UPDATE",
+      [reqId]
+    );
+
     // Kunci baris pengajuan peminjaman
     const { rows: loanRows } = await client.query(
-      `SELECT r.request_id, r.borrower_id, r.item_id, r.purpose,
+      `SELECT r.request_id, r.cart_id, r.borrower_id, r.item_id, r.purpose,
               r.planned_start_at, r.planned_end_at, r.request_status,
               i.item_name, i.availability_status, i.is_active
          FROM loan_requests r
          JOIN items i ON i.item_id = r.item_id
         WHERE r.request_id = $1
-          FOR UPDATE OF r, i`,
+          FOR UPDATE OF r`,
       [reqId]
     );
 
@@ -952,6 +1006,7 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
         approverId,
         reqId,
         JSON.stringify({
+          cart_id: loan.cart_id,
           item_id: loan.item_id,
           item_name: loan.item_name,
           borrower_id: loan.borrower_id,
@@ -1019,9 +1074,11 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
     enqueueLoanApprovedNotification(reqId);
     // Jadwalkan notifikasi email "pengajuan disetujui" ke peminjam
     enqueueBorrowerApprovedNotification(reqId);
+    for (const rejectedId of autoRejectedIds) enqueueBorrowerNotification(rejectedId, "rejected");
 
     return {
       request_id: reqId,
+      cart_id: loan.cart_id,
       request_status: "approved",
       item_id: loan.item_id,
       item_name: loan.item_name,
@@ -1093,7 +1150,7 @@ export async function rejectLoanRequest({ requestId, approverId, reason, now = n
 
     // Kunci baris pengajuan peminjaman
     const { rows: loanRows } = await client.query(
-      `SELECT r.request_id, r.borrower_id, r.item_id, r.purpose,
+      `SELECT r.request_id, r.cart_id, r.borrower_id, r.item_id, r.purpose,
               r.planned_start_at, r.planned_end_at, r.request_status,
               i.item_name
          FROM loan_requests r
@@ -1138,6 +1195,7 @@ export async function rejectLoanRequest({ requestId, approverId, reason, now = n
         approverId,
         reqId,
         JSON.stringify({
+          cart_id: loan.cart_id,
           item_id: loan.item_id,
           item_name: loan.item_name,
           borrower_id: loan.borrower_id,
@@ -1147,9 +1205,11 @@ export async function rejectLoanRequest({ requestId, approverId, reason, now = n
     );
 
     await client.query("COMMIT");
+    enqueueBorrowerNotification(reqId, "rejected");
 
     return {
       request_id: reqId,
+      cart_id: loan.cart_id,
       request_status: "rejected",
       item_id: loan.item_id,
       item_name: loan.item_name,
@@ -1179,10 +1239,15 @@ export async function decideLoanRequest({ requestId, approverId, decision, reaso
 /**
  * Mengambil daftar pengajuan dan peminjaman milik peminjam yang sedang login.
  */
-export async function getMyLoanRequests(borrowerId, { tab = "all", search = "" } = {}) {
+export async function getMyLoanRequests(borrowerId, { tab = "all", search = "", cartId } = {}) {
+  const selectedCartId = cartId === undefined ? null : Number(cartId);
+  if (selectedCartId !== null && (!Number.isInteger(selectedCartId) || selectedCartId <= 0 || selectedCartId > 2147483647)) {
+    throw httpError(400, "ID keranjang tidak valid");
+  }
   const query = `
     SELECT 
       lr.request_id,
+      lr.cart_id,
       lr.borrower_id,
       lr.item_id,
       lr.purpose,
@@ -1209,6 +1274,10 @@ export async function getMyLoanRequests(borrowerId, { tab = "all", search = "" }
       ri.return_condition,
       ri.notes AS return_notes,
       ri.late_days,
+      CASE WHEN ri.inspection_id IS NOT NULL THEN COALESCE((
+        SELECT SUM(pt.points_delta)::int FROM point_transactions pt WHERE pt.loan_id = lt.loan_id
+          AND pt.transaction_type IN ('on_time_return', 'late_penalty')
+      ), 0) END AS point_delta,
       return_user.full_name AS return_confirmed_by_name
     FROM loan_requests lr
     JOIN items i ON lr.item_id = i.item_id
@@ -1219,11 +1288,11 @@ export async function getMyLoanRequests(borrowerId, { tab = "all", search = "" }
     LEFT JOIN users handover_user ON lt.handover_by = handover_user.user_id
     LEFT JOIN return_inspections ri ON lt.loan_id = ri.loan_id
     LEFT JOIN users return_user ON ri.confirmed_by = return_user.user_id
-    WHERE lr.borrower_id = $1
+    WHERE lr.borrower_id = $1 AND ($2::int IS NULL OR lr.cart_id = $2)
     ORDER BY lr.submitted_at DESC, lr.request_id DESC
   `;
 
-  const { rows } = await db.query(query, [borrowerId]);
+  const { rows } = await db.query(query, [borrowerId, selectedCartId]);
 
   // Hitung status terpadu dan kategori filter
   const processed = rows.map((r) => {
@@ -1273,6 +1342,7 @@ export async function getMyLoanRequests(borrowerId, { tab = "all", search = "" }
     borrowed: processed.filter((item) => item.status_category === "borrowed").length,
     returned: processed.filter((item) => item.status_category === "returned").length,
     rejected: processed.filter((item) => item.status_category === "rejected").length,
+    cancelled: processed.filter((item) => item.status_category === "cancelled").length,
   };
 
   // Filter tab jika bukan 'all'
@@ -1286,6 +1356,7 @@ export async function getMyLoanRequests(borrowerId, { tab = "all", search = "" }
     const q = search.trim().toLowerCase();
     filtered = filtered.filter(
       (item) =>
+        (item.cart_id !== null && String(item.cart_id) === q.replace(/^#/, "")) ||
         (item.item_name && item.item_name.toLowerCase().includes(q)) ||
         (item.purpose && item.purpose.toLowerCase().includes(q)) ||
         (item.category_name && item.category_name.toLowerCase().includes(q))
@@ -1307,26 +1378,23 @@ export async function cancelLoanRequest({ requestId, borrowerId }) {
     throw httpError(400, "ID pengajuan tidak valid");
   }
 
-  const { rows } = await db.query(
-    `SELECT request_id, request_status, item_id FROM loan_requests WHERE request_id = $1 AND borrower_id = $2`,
+  const { rows: [cancelled] } = await db.query(
+    `UPDATE loan_requests SET request_status = 'cancelled'
+      WHERE request_id = $1 AND borrower_id = $2 AND request_status = 'pending'
+      RETURNING request_id, cart_id, request_status`,
     [reqId, borrowerId]
   );
+  if (cancelled) return cancelled;
 
-  if (rows.length === 0) {
+  const { rowCount } = await db.query(
+    "SELECT 1 FROM loan_requests WHERE request_id = $1 AND borrower_id = $2",
+    [reqId, borrowerId]
+  );
+  if (rowCount === 0) {
     throw httpError(404, "Pengajuan peminjaman tidak ditemukan");
   }
 
-  const loan = rows[0];
-  if (loan.request_status !== "pending") {
-    throw httpError(400, "Hanya pengajuan berstatus menunggu persetujuan yang dapat dibatalkan");
-  }
-
-  await db.query(
-    `UPDATE loan_requests SET request_status = 'cancelled' WHERE request_id = $1`,
-    [reqId]
-  );
-
-  return { request_id: reqId, request_status: "cancelled" };
+  throw httpError(400, "Hanya pengajuan berstatus menunggu persetujuan yang dapat dibatalkan");
 }
 
 /**
@@ -1345,6 +1413,8 @@ export async function getMyNotifications(borrowerId) {
       nl.created_at,
       lt.loan_id,
       lt.due_at,
+      lr.cart_id,
+      lr.request_id,
       i.item_name
     FROM notification_logs nl
     JOIN loan_transactions lt ON nl.loan_id = lt.loan_id
@@ -1364,6 +1434,8 @@ export async function getMyNotifications(borrowerId) {
       const isH2 = log.notification_type.includes("2");
       notifications.push({
         id: `reminder-${log.notification_id}`,
+        cart_id: log.cart_id,
+        request_id: log.request_id,
         type: "reminder",
         title: isH2 ? "Pengingat Jatuh Tempo (H-2)" : "Pengingat Jatuh Tempo (H-1)",
         message: `Email pengingat jatuh tempo untuk peminjaman barang "${log.item_name}" telah dikirim ke email Anda. Harap kembalikan tepat waktu untuk menghindari pengurangan poin.`,
@@ -1381,6 +1453,7 @@ export async function getMyNotifications(borrowerId) {
       ad.reason,
       ad.decided_at,
       i.item_name,
+      lr.cart_id,
       lr.request_id
     FROM approval_decisions ad
     JOIN loan_requests lr ON ad.request_id = lr.request_id
@@ -1393,6 +1466,8 @@ export async function getMyNotifications(borrowerId) {
     if (dec.decision === "approved") {
       notifications.push({
         id: `decision-${dec.decision_id}`,
+        cart_id: dec.cart_id,
+        request_id: dec.request_id,
         type: "approval_approved",
         title: "Pengajuan Peminjaman Disetujui",
         message: `Pengajuan peminjaman barang "${dec.item_name}" telah disetujui oleh Ketua Departemen. Silakan temui Tendik di laboratorium untuk serah terima barang.`,
@@ -1402,6 +1477,8 @@ export async function getMyNotifications(borrowerId) {
     } else if (dec.decision === "rejected") {
       notifications.push({
         id: `decision-${dec.decision_id}`,
+        cart_id: dec.cart_id,
+        request_id: dec.request_id,
         type: "approval_rejected",
         title: "Pengajuan Peminjaman Ditolak",
         message: `Pengajuan peminjaman barang "${dec.item_name}" ditolak oleh Ketua Departemen. Alasan: ${dec.reason}`,
@@ -1417,6 +1494,8 @@ export async function getMyNotifications(borrowerId) {
       lt.loan_id,
       lt.handover_at,
       lt.due_at,
+      lr.cart_id,
+      lr.request_id,
       i.item_name
     FROM loan_transactions lt
     JOIN loan_requests lr ON lt.request_id = lr.request_id
@@ -1428,6 +1507,8 @@ export async function getMyNotifications(borrowerId) {
   for (const h of handovers) {
     notifications.push({
       id: `handover-${h.loan_id}`,
+      cart_id: h.cart_id,
+      request_id: h.request_id,
       type: "handover",
       title: "Barang Berhasil Diserahterimakan",
       message: `Barang "${h.item_name}" telah diserahkan oleh Tendik dan masa pinjam telah dimulai.`,
@@ -1443,6 +1524,8 @@ export async function getMyNotifications(borrowerId) {
       ri.returned_at,
       ri.return_condition,
       ri.late_days,
+      lr.cart_id,
+      lr.request_id,
       i.item_name
     FROM return_inspections ri
     JOIN loan_transactions lt ON ri.loan_id = lt.loan_id
@@ -1456,6 +1539,8 @@ export async function getMyNotifications(borrowerId) {
     const isLate = ret.late_days > 0;
     notifications.push({
       id: `return-${ret.inspection_id}`,
+      cart_id: ret.cart_id,
+      request_id: ret.request_id,
       type: "return",
       title: isLate ? "Pengembalian Barang Selesai (Terlambat)" : "Pengembalian Barang Selesai",
       message: `Barang "${ret.item_name}" telah diterima kembali oleh Tendik (kondisi: ${ret.return_condition}${isLate ? `, terlambat ${ret.late_days} hari` : ""}).`,

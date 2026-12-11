@@ -114,7 +114,12 @@ const ACTION_LABELS = {
   reject_loan_request: 'Menolak peminjaman',
   handover_loan: 'Serah terima barang',
   confirm_return: 'Konfirmasi pengembalian',
+  notify_borrower_loan_approved: 'Email persetujuan ke peminjam',
+  notify_borrower_loan_rejected: 'Email penolakan ke peminjam',
+  notify_borrower_loan_handed_over: 'Email serah terima ke peminjam',
+  notify_borrower_loan_returned: 'Email pengembalian ke peminjam',
   finalize_reward_period: 'Menetapkan hasil periode dan mereset poin',
+  delete_reward_period: 'Menghapus periode reward',
   google_registration: 'Pendaftaran akun Google',
 }
 
@@ -546,6 +551,7 @@ export default function HistoryReportPage({ isKadep = false }) {
                     {/* Subjudul: Peminjam atau Nama Barang */}
                     <p className="mt-0.5 text-[13px] font-semibold text-[#14231F]">
                       {groupBy === 'item' ? loan.borrower_name : loan.item_name}
+                      {loan.cart_id && ` · Keranjang #${loan.cart_id}`}
                     </p>
 
                     {/* Rentang Tanggal Pinjam dan Tanggal Kembali (Contoh: 1 – 8 Okt · kembali 8 Okt) */}
@@ -828,6 +834,7 @@ export default function HistoryReportPage({ isKadep = false }) {
               >
                 <div>
                   <h3 className="text-[14px] font-bold text-[#14231F]">{loan.item_name}</h3>
+                  {loan.cart_id && <p className="text-[11px] text-[#71827D]">Keranjang #{loan.cart_id}</p>}
                   <p className="text-[12px] text-[#4A5B56]">Peminjam: {loan.borrower_name}</p>
                   <p className="text-[11.5px] text-[#4A5B56]">
                     Jatuh tempo: {formatDate(loan.due_at)}

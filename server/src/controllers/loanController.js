@@ -20,17 +20,14 @@ export async function checkAvailability(req, res, next) {
   }
 }
 
-// POST /api/loans/request  { item_id, purpose, borrow_date, duration_days }
+// POST /api/loans/request  { purpose, items: [{ item_id, borrow_date, duration_days }] }
 export async function createLoanRequest(req, res, next) {
   try {
-    const { item_id, purpose, borrow_date, duration_days } = req.body || {};
-    const request = await loanService.createLoanRequest({
-      item_id,
-      purpose,
-      borrow_date,
-      duration_days,
-      borrowerId: req.user.user_id,
-    });
+    const { items, item_id, purpose, borrow_date, duration_days } = req.body || {};
+    const borrowerId = req.user.user_id;
+    const request = items === undefined
+      ? await loanService.createLoanRequest({ item_id, purpose, borrow_date, duration_days, borrowerId })
+      : await loanService.createLoanCart({ items, purpose, borrowerId });
 
     let message = "Pengajuan peminjaman berhasil dikirim dan menunggu persetujuan Ketua Departemen";
     if (request.queued_next_workday) {
@@ -39,12 +36,11 @@ export async function createLoanRequest(req, res, next) {
 
     res.status(201).json({ success: true, message, data: request });
   } catch (err) {
-    // 409 = barang tidak tersedia / bentrok jadwal; sertakan jadwal yang bentrok
-    if (err.status === 409) {
-      return res.status(409).json({
+    if (err.status === 409 || err.item_id !== undefined) {
+      return res.status(err.status).json({
         success: false,
         message: err.message,
-        data: { conflicts: err.conflicts || [] },
+        data: { item_id: err.item_id, conflicts: err.conflicts || [] },
       });
     }
     next(err);
@@ -200,6 +196,7 @@ export async function getMyLoanRequests(req, res, next) {
     const result = await loanService.getMyLoanRequests(req.user.user_id, {
       tab: req.query.tab,
       search: req.query.search,
+      cartId: req.query.cart_id,
     });
     res.json({
       success: true,

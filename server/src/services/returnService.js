@@ -3,6 +3,7 @@
 import db from "../config/db.js";
 import { DEFAULT_POINT_RULES, DEFAULT_DISCIPLINE_LEVELS } from "../constants/pointRules.js";
 import { getPointSettings } from "./pointSettingsService.js";
+import { enqueueBorrowerNotification } from "./borrowerNotificationService.js";
 
 function httpError(status, message, extra = {}) {
   const err = new Error(message);
@@ -92,6 +93,7 @@ export async function getActiveLoanTransactions({ now = new Date() } = {}) {
     `SELECT
        lt.loan_id,
        lt.request_id,
+       r.cart_id,
        lt.handover_by,
        tendik.full_name  AS handover_by_name,
        lt.handover_at,
@@ -233,6 +235,7 @@ export async function confirmReturn({
       `SELECT
          lt.loan_id,
          lt.request_id,
+         r.cart_id,
          lt.due_at,
          lt.transaction_status,
          r.borrower_id,
@@ -358,6 +361,7 @@ export async function confirmReturn({
         inspection.inspection_id,
         JSON.stringify({
           loan_id:          id,
+          cart_id:          tx.cart_id,
           item_id:          tx.item_id,
           item_name:        tx.item_name,
           borrower_id:      tx.borrower_id,
@@ -374,10 +378,13 @@ export async function confirmReturn({
     );
 
     await client.query("COMMIT");
+    enqueueBorrowerNotification(tx.request_id, "returned");
 
     return {
       inspection_id:    inspection.inspection_id,
       loan_id:          id,
+      request_id:       tx.request_id,
+      cart_id:          tx.cart_id,
       item_id:          tx.item_id,
       item_name:        tx.item_name,
       borrower_id:      tx.borrower_id,

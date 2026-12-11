@@ -312,6 +312,7 @@ export async function getApprovedLoanContext(requestId, client = db) {
   const { rows } = await client.query(
     `SELECT
        r.request_id,
+       r.cart_id,
        r.borrower_id,
        r.item_id,
        r.purpose,
