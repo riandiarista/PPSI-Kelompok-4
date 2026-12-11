@@ -1,27 +1,35 @@
-// Membuat akun demo untuk development (satu per role).
+// Membuat akun Tendik awal.
 //   npm run seed:dev
-// Aman dijalankan berulang: akun yang emailnya sudah ada tidak diubah.
+// Aman dijalankan berulang: akun yang emailnya sudah ada tidak diubah
+// (password yang sudah diganti lewat aplikasi tidak akan ditimpa).
+//
+// Development : password default "password123".
+// Production  : dijalankan otomatis saat Render start. Password WAJIB diisi lewat
+//               env SEED_TENDIK_PASSWORD (min. 8 karakter); kalau kosong, seed dilewati.
+// Opsional    : SEED_TENDIK_EMAIL dan SEED_TENDIK_NAME untuk mengganti email/nama akun.
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import pg from "pg";
+import { buildPoolConfig } from "../src/config/dbConfig.js";
 
-if (process.env.NODE_ENV === "production") {
-  console.error("seed:dev tidak boleh dijalankan di production");
-  process.exit(1);
+const isProduction = process.env.NODE_ENV === "production";
+const DEV_PASSWORD = "password123";
+const PASSWORD = process.env.SEED_TENDIK_PASSWORD?.trim() || (isProduction ? "" : DEV_PASSWORD);
+
+if (isProduction && PASSWORD.length < 8) {
+  console.warn("seed: SEED_TENDIK_PASSWORD belum diisi (min. 8 karakter), akun Tendik awal tidak dibuat.");
+  process.exit(0);
 }
 
-const PASSWORD = "password123";
 const USERS = [
-  { full_name: "Demo Tendik", email: "tendik@demo.test", role: "Tendik" },
+  {
+    full_name: process.env.SEED_TENDIK_NAME?.trim() || "Demo Tendik",
+    email: (process.env.SEED_TENDIK_EMAIL?.trim() || "tendik@demo.test").toLowerCase(),
+    role: "Tendik",
+  },
 ];
 
-const client = new pg.Client({
-  host: process.env.DB_HOST || "localhost",
-  port: Number(process.env.DB_PORT) || 5432,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
-});
+const client = new pg.Client(buildPoolConfig());
 
 try {
   await client.connect();
@@ -36,7 +44,7 @@ try {
     );
     console.log(`${rowCount ? "BARU " : "ADA  "} ${u.email} (${u.role})`);
   }
-  console.log(`Password semua akun demo: ${PASSWORD}`);
+  if (!isProduction && PASSWORD === DEV_PASSWORD) console.log(`Password akun demo: ${PASSWORD}`);
 } catch (err) {
   console.error(err.message);
   process.exitCode = 1;

@@ -1,0 +1,51 @@
+# Blueprint Render untuk backend Enventory (Render > New > Blueprint).
+# Nilai bertanda sync: false diisi manual di dashboard Render.
+services:
+  - type: web
+    name: enventory-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm ci
+    # Paket free tidak punya pre-deploy command, jadi migration + akun Tendik awal dijalankan
+    # sebelum server start. Gagal seed tidak menghentikan server.
+    startCommand: npm run migrate && (npm run seed:dev || true) && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: Asia/Jakarta
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_TENDIK_PASSWORD
+        sync: false
+      - key: SEED_TENDIK_EMAIL
+        sync: false
+      - key: JWT_EXPIRES_IN
+        value: 8h
+      - key: CLIENT_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: AUTO_APPROVE_GOOGLE
+        value: "false"
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: REMINDER_ENABLED
+        value: "true"
+      - key: REMINDER_CRON
+        value: 0 8 * * *
+      - key: TENDIK_NOTIFICATION_EMAILS
+        sync: false

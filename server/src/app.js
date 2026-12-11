@@ -15,6 +15,12 @@ import profileRoutes from "./routes/profile.js";
 
 const app = express();
 
+// Di production request datang lewat proxy Vercel/Render; ambil IP asli dari X-Forwarded-For
+// supaya rate limit per IP (mis. lupa kata sandi) tidak berlaku untuk semua pengguna sekaligus.
+if (process.env.NODE_ENV === "production" || process.env.TRUST_PROXY === "true") {
+  app.set("trust proxy", true);
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const uploadsDir = path.join(__dirname, "..", "uploads");
