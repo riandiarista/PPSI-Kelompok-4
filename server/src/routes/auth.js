@@ -10,6 +10,12 @@ import { JWT_SECRET, JWT_EXPIRES_IN } from "../config/jwt.js";
 import { authenticate } from "../middleware/authenticate.js";
 import { ROLES } from "../constants/roles.js";
 import { IS_FROZEN_SQL, frozenMessage } from "../services/accountFreeze.js";
+import {
+  GENERIC_FORGOT_MESSAGE,
+  requestPasswordReset,
+  resetPassword,
+  verifyResetToken,
+} from "../services/passwordResetService.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, "..", "..", ".env") });
@@ -552,6 +558,43 @@ router.post("/change-password", authenticate, async (req, res) => {
     success: true,
     message: "Kata sandi berhasil diperbarui",
   });
+});
+
+// POST /api/auth/forgot-password  { email }
+// Selalu membalas pesan yang sama agar email terdaftar tidak dapat ditebak.
+router.post("/forgot-password", async (req, res) => {
+  try {
+    await requestPasswordReset({ email: req.body?.email, ip: req.ip });
+  } catch (err) {
+    if (err.status === 400 || err.status === 429) {
+      return res.status(err.status).json({ success: false, message: err.message });
+    }
+    console.error("Gagal memproses lupa kata sandi:", err);
+  }
+  res.json({ success: true, message: GENERIC_FORGOT_MESSAGE });
+});
+
+// POST /api/auth/reset-password/verify  { token }  -> cek tautan reset masih berlaku
+router.post("/reset-password/verify", async (req, res, next) => {
+  try {
+    const data = await verifyResetToken(req.body?.token);
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/reset-password  { token, new_password }
+router.post("/reset-password", async (req, res, next) => {
+  try {
+    await resetPassword({ token: req.body?.token, newPassword: req.body?.new_password });
+    res.json({
+      success: true,
+      message: "Kata sandi berhasil diatur ulang. Silakan masuk dengan kata sandi baru Anda.",
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // GET /api/auth/me  -> data user yang sedang login (untuk cek sesi di frontend)

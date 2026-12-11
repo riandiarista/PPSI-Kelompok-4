@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/authContext'
 import Icon from '../components/Icon'
@@ -70,14 +70,66 @@ export default function KatalogBarangPage() {
   // State Filter & Pencarian
   const [search, setSearch] = useState('')
   const [activeFilter, setActiveFilter] = useState('all') // 'all' | 'available' | 'borrowed' | 'maintenance'
+  const [activeCategory, setActiveCategory] = useState('all') // 'all' | nama kategori
   const [cart, setCart] = useState([])
   const [purpose, setPurpose] = useState('')
+  const cartCardRef = useRef(null)
+  const [cartMaxHeight, setCartMaxHeight] = useState(null)
+
+  // Tinggi keranjang mengikuti ruang layar yang tersisa supaya tombol kirim selalu terlihat
+  useEffect(() => {
+    const el = cartCardRef.current
+    if (!el) return undefined
+    const GAP = 24
+    const desktop = window.matchMedia('(min-width: 1024px)')
+    let frame = 0
+    const update = () => {
+      frame = 0
+      if (!desktop.matches) {
+        setCartMaxHeight(null)
+        return
+      }
+      const top = Math.max(el.getBoundingClientRect().top, GAP)
+      setCartMaxHeight(Math.max(Math.round(window.innerHeight - top - GAP), 320))
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener('resize', schedule)
+    document.addEventListener('scroll', schedule, { capture: true, passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', schedule)
+      document.removeEventListener('scroll', schedule, { capture: true })
+    }
+  }, [])
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState('')
   const [submittedCart, setSubmittedCart] = useState(null)
 
   // State Cek Ketersediaan & Bentrok Jadwal
   const [availabilityVersion, setAvailabilityVersion] = useState(0)
+
+  // Status periode reward: peminjaman hanya dibuka saat ada periode aktif dari Kadep
+  const [periodStatus, setPeriodStatus] = useState(null) // null = belum dimuat
+  const [periodVersion, setPeriodVersion] = useState(0)
+  const loansOpen = periodStatus?.loans_open !== false
+
+  useEffect(() => {
+    let cancelled = false
+    api('/loans/active-period')
+      .then((res) => {
+        if (!cancelled) setPeriodStatus(res.data)
+      })
+      .catch(() => {
+        // Gagal memuat status: biarkan server yang menolak saat pengajuan dikirim
+        if (!cancelled) setPeriodStatus(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [periodVersion, refreshKey])
 
   // 1. Ambil data inventaris aktual langsung dari API backend / database PostgreSQL
   useEffect(() => {
@@ -134,19 +186,37 @@ export default function KatalogBarangPage() {
     setCart((current) => current.filter((item) => item.item_id !== itemId))
   }
 
-  // Hitung jumlah item per kategori status operasional berdasarkan data aktual DB
-  const counts = useMemo(() => {
-    return {
-      all: items.length,
-      available: items.filter((it) => it.availability_status === 'available').length,
-      borrowed: items.filter((it) => it.availability_status === 'borrowed').length,
-      maintenance: items.filter((it) => it.availability_status === 'maintenance').length,
+  // Daftar kategori unik (beserta jumlah barang) dari data inventaris
+  const categories = useMemo(() => {
+    const map = new Map()
+    for (const it of items) {
+      const name = it.category_name || 'Tanpa kategori'
+      map.set(name, (map.get(name) || 0) + 1)
     }
+    return [...map.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'))
   }, [items])
 
-  // Filter daftar item berdasarkan kata kunci pencarian dan status pill
+  // Barang dalam kategori terpilih (dasar untuk hitungan status & filter)
+  const categoryItems = useMemo(() => {
+    if (activeCategory === 'all') return items
+    return items.filter((it) => (it.category_name || 'Tanpa kategori') === activeCategory)
+  }, [items, activeCategory])
+
+  // Hitung jumlah item per status operasional dalam kategori terpilih
+  const counts = useMemo(() => {
+    return {
+      all: categoryItems.length,
+      available: categoryItems.filter((it) => it.availability_status === 'available').length,
+      borrowed: categoryItems.filter((it) => it.availability_status === 'borrowed').length,
+      maintenance: categoryItems.filter((it) => it.availability_status === 'maintenance').length,
+    }
+  }, [categoryItems])
+
+  // Filter daftar item berdasarkan kategori, kata kunci pencarian, dan status pill
   const filteredItems = useMemo(() => {
-    return items.filter((item) => {
+    return categoryItems.filter((item) => {
       const matchSearch =
         search.trim() === '' ||
         item.item_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -159,7 +229,7 @@ export default function KatalogBarangPage() {
 
       return matchSearch && matchFilter
     })
-  }, [items, search, activeFilter])
+  }, [categoryItems, search, activeFilter])
 
   // 3. Handle pengiriman formulir pengajuan peminjaman ke backend
   const handleSubmitLoan = async (e) => {
@@ -200,6 +270,7 @@ export default function KatalogBarangPage() {
       const missingItem = err.status === 404 && cart.find((item) => item.item_id === err.data?.item_id)
       setFormError(missingItem ? `${missingItem.item_name}: ${err.message}` : err.message || 'Gagal mengajukan peminjaman.')
       setAvailabilityVersion((v) => v + 1)
+      setPeriodVersion((v) => v + 1)
     } finally {
       setSubmitting(false)
     }
@@ -300,7 +371,41 @@ export default function KatalogBarangPage() {
             Perbaikan · {counts.maintenance}
           </button>
         )}
+
+        {/* Filter Kategori */}
+        <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+          <label htmlFor="category-filter" className="shrink-0 text-[13px] font-medium text-[#14231F]">
+            Kategori
+          </label>
+          <select
+            id="category-filter"
+            value={activeCategory}
+            onChange={(e) => setActiveCategory(e.target.value)}
+            className="w-full min-w-0 rounded-[10px] border border-neutral-300 bg-white px-3 py-1.5 text-[13px] text-[#14231F] focus:border-[#1E3F70] focus:outline-none focus:ring-2 focus:ring-[#1E3F70]/15 sm:w-[240px]"
+          >
+            <option value="all">Semua kategori · {items.length}</option>
+            {categories.map((cat) => (
+              <option key={cat.name} value={cat.name}>
+                {cat.name} · {cat.count}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
+
+      {/* Peminjaman belum dibuka: tidak ada periode reward aktif */}
+      {!loansOpen && (
+        <div role="status" className="flex items-start gap-3 rounded-[12px] border border-[#FFE8B8] bg-[#FFF6E5] p-4 text-[#855302]">
+          <Icon name="clock" size={20} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="text-[14px] font-bold">Peminjaman belum dibuka</p>
+            <p className="mt-0.5 text-[13px] leading-relaxed">
+              Belum ada periode poin &amp; reward yang aktif. Anda tetap dapat melihat katalog, tetapi pengajuan
+              peminjaman baru bisa dilakukan setelah Ketua Departemen membuat periode.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Notifikasi Error Fetch */}
       {fetchError && (
@@ -330,6 +435,7 @@ export default function KatalogBarangPage() {
                 onClick={() => {
                   setSearch('')
                   setActiveFilter('all')
+                  setActiveCategory('all')
                 }}
                 className="mt-4 inline-flex items-center gap-2 rounded-[8px] bg-[#1E3F70] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#163056]"
               >
@@ -405,11 +511,17 @@ export default function KatalogBarangPage() {
                     <div>
                       <button
                         type="button"
-                        disabled={submitting || inCart || !isAvailable}
+                        disabled={submitting || inCart || !isAvailable || !loansOpen}
                         onClick={() => addToCart(item)}
                         className="w-full rounded-[8px] bg-[#1E3F70] py-2 text-center text-[13px] font-semibold text-white hover:bg-[#163056] disabled:bg-[#EEF2F0] disabled:text-[#4A5B56]"
                       >
-                        {inCart ? 'Di keranjang' : isAvailable ? 'Tambah ke keranjang' : 'Belum tersedia'}
+                        {inCart
+                          ? 'Di keranjang'
+                          : !loansOpen
+                          ? 'Peminjaman belum dibuka'
+                          : isAvailable
+                          ? 'Tambah ke keranjang'
+                          : 'Belum tersedia'}
                       </button>
                     </div>
                   </div>
@@ -421,8 +533,12 @@ export default function KatalogBarangPage() {
 
 
         <section id="keranjang" className="w-full shrink-0 scroll-mt-6 lg:sticky lg:top-6 lg:w-[360px] xl:w-[390px]">
-          <div className="rounded-[16px] border border-neutral-200/90 bg-white p-5 shadow-sm sm:p-6">
-            <div className="flex items-center justify-between gap-2">
+          <div
+            ref={cartCardRef}
+            style={cartMaxHeight ? { maxHeight: cartMaxHeight } : undefined}
+            className="flex flex-col rounded-[16px] border border-neutral-200/90 bg-white p-5 shadow-sm sm:p-6 lg:max-h-[calc(100dvh-3rem)]"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-2">
               <h2 className="text-[20px] font-bold leading-tight text-[#14231F]">Keranjang peminjaman</h2>
               <span className="shrink-0 text-[12px] font-semibold text-[#4A5B56]" aria-live="polite">
                 {cart.length} barang
@@ -431,10 +547,11 @@ export default function KatalogBarangPage() {
 
             {cart.length === 0 ? (
               <p className="mt-3 rounded-[10px] bg-[#F6F7F5] p-3 text-[13px] text-[#4A5B56]">
-                Belum ada barang di keranjang.
+                {loansOpen ? 'Belum ada barang di keranjang.' : 'Keranjang dapat digunakan setelah periode peminjaman dibuka.'}
               </p>
             ) : (
-              <form onSubmit={handleSubmitLoan} className="mt-4 flex flex-col gap-4">
+              <form onSubmit={handleSubmitLoan} className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
+                <div className="-mx-1 min-h-0 flex-1 px-1 pb-1 lg:overflow-y-auto lg:overscroll-contain">
                 <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-3">
                   {cart.map((item) => (
                     <CartItem
@@ -466,19 +583,20 @@ export default function KatalogBarangPage() {
                     />
                   </div>
                 </fieldset>
+                </div>
 
-                <p className="text-[12px] leading-relaxed text-[#4A5B56]">
+                <p className="shrink-0 text-[12px] leading-relaxed text-[#4A5B56]">
                   Pengajuan akhir pekan ditinjau pada hari kerja berikutnya. Persetujuan dilakukan untuk setiap barang.
                 </p>
                 {formError && (
-                  <p role="alert" className="rounded-[8px] bg-red-50 p-2.5 text-[12.5px] text-red-700">
+                  <p role="alert" className="shrink-0 rounded-[8px] bg-red-50 p-2.5 text-[12.5px] text-red-700">
                     {formError}
                   </p>
                 )}
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="w-full rounded-[10px] bg-[#14532D] py-2.5 text-[14px] font-semibold text-white hover:bg-[#0f3f22] disabled:cursor-not-allowed disabled:bg-neutral-300"
+                  disabled={submitting || !loansOpen}
+                  className="w-full shrink-0 rounded-[10px] bg-[#14532D] py-2.5 text-[14px] font-semibold text-white hover:bg-[#0f3f22] disabled:cursor-not-allowed disabled:bg-neutral-300"
                 >
                   {submitting ? 'Mengirim?' : 'Kirim pengajuan keranjang'}
                 </button>

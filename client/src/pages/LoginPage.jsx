@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import croppedIcon from '../assets/cropped-icon.png'
 import { useAuth } from '../auth/authContext'
 import Icon from '../components/Icon'
 import { homeFor } from '../navigation'
-
-// Akun demo dari `npm run seed:dev` di folder server. Hanya tampil saat development.
-const DEMO_ACCOUNTS = [
-  { label: 'Peminjam', email: 'peminjam@demo.test' },
-  { label: 'Tendik', email: 'tendik@demo.test' },
-  { label: 'Kadep', email: 'kadep@demo.test' },
-]
-const DEMO_PASSWORD = 'password123'
 
 export default function LoginPage() {
   const { user, login, loginWithGoogle, completeProfile, changePassword } = useAuth()
@@ -32,6 +24,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -364,19 +357,35 @@ export default function LoginPage() {
             </div>
 
             <div className="flex flex-col items-start gap-[6px] w-full">
-              <label htmlFor="password" className="font-semibold text-[14px] leading-[18px] text-dark">
-                Kata sandi
-              </label>
-              <input
-                id="password"
-                type="password"
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Kata sandi"
-                className="w-full h-[44px] bg-white border border-border-subtle rounded-[10px] px-[14px] font-normal text-[14px] leading-[18px] text-dark placeholder:text-muted outline-none focus:border-navy focus:ring-1 focus:ring-navy transition-all duration-150 box-border"
-              />
+              <div className="flex w-full items-center justify-between">
+                <label htmlFor="password" className="font-semibold text-[14px] leading-[18px] text-dark">
+                  Kata sandi
+                </label>
+                <Link to="/lupa-password" className="text-[13px] font-semibold text-navy hover:underline">
+                  Lupa kata sandi?
+                </Link>
+              </div>
+              <div className="relative w-full">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Kata sandi"
+                  className="w-full h-[44px] bg-white border border-border-subtle rounded-[10px] pl-[14px] pr-[44px] font-normal text-[14px] leading-[18px] text-dark placeholder:text-muted outline-none focus:border-navy focus:ring-1 focus:ring-navy transition-all duration-150 box-border"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  aria-pressed={showPassword}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 flex h-[32px] w-[32px] items-center justify-center rounded-[8px] text-muted hover:text-dark hover:bg-surface cursor-pointer"
+                >
+                  <Icon name={showPassword ? 'eye-off' : 'eye'} size={18} />
+                </button>
+              </div>
             </div>
 
             <button
@@ -387,29 +396,6 @@ export default function LoginPage() {
               {isLoading ? 'Memproses...' : 'Masuk'}
             </button>
           </form>
-
-          {import.meta.env.DEV && (
-            <div className="flex flex-col gap-2 rounded-[10px] border border-dashed border-border-subtle p-[14px]">
-              <p className="text-[12px] leading-[16px] text-muted">
-                Akun demo (hanya mode development) · kata sandi <b>{DEMO_PASSWORD}</b>
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => {
-                      setEmail(acc.email)
-                      setPassword(DEMO_PASSWORD)
-                    }}
-                    className="rounded-full border border-border-subtle bg-white px-3 py-1 text-[13px] font-semibold text-dark hover:border-navy"
-                  >
-                    {acc.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </main>
 

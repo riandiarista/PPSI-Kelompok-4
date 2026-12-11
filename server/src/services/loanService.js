@@ -218,6 +218,27 @@ export async function evaluateAvailability(client, { itemId, start, end, borrowe
   return result;
 }
 
+export const NO_ACTIVE_PERIOD_MESSAGE =
+  "Peminjaman belum dibuka karena belum ada periode poin & reward yang aktif. Silakan tunggu Ketua Departemen membuat periode.";
+
+/**
+ * Periode reward yang sedang berjalan hari ini (WIB): aktif, belum ditetapkan,
+ * dan tanggal hari ini berada di antara started_at dan ended_at (inklusif).
+ * Mengembalikan null bila tidak ada.
+ */
+export async function getActiveRewardPeriod(client = db, now = new Date()) {
+  const { rows } = await client.query(
+    `SELECT period_id, period_name, started_at::text, ended_at::text
+       FROM reward_periods
+      WHERE is_active AND finalized_at IS NULL
+        AND started_at <= $1::date AND ended_at >= $1::date
+      ORDER BY started_at DESC, period_id DESC
+      LIMIT 1`,
+    [todayWib(now)]
+  );
+  return rows[0] || null;
+}
+
 /**
  * Cek ketersediaan untuk ditampilkan di form (tidak menyimpan apa pun).
  */
@@ -282,6 +303,19 @@ export async function createLoanCart({ borrowerId, purpose, items }) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
+    // Peminjaman hanya dibuka selama ada periode reward yang berjalan (dibuat oleh Kadep).
+    // FOR KEY SHARE agar periode tidak dihapus di tengah transaksi pengajuan.
+    const { rows: [activePeriod] } = await client.query(
+      `SELECT period_id FROM reward_periods
+        WHERE is_active AND finalized_at IS NULL
+          AND started_at <= $1::date AND ended_at >= $1::date
+        LIMIT 1 FOR KEY SHARE`,
+      [today]
+    );
+    if (!activePeriod) {
+      throw httpError(409, NO_ACTIVE_PERIOD_MESSAGE, { code: "NO_ACTIVE_PERIOD" });
+    }
+
     // Urutan penguncian seragam meskipun urutan barang di setiap keranjang berbeda.
     await client.query(
       "SELECT item_id FROM items WHERE item_id = ANY($1::int[]) ORDER BY item_id FOR UPDATE",

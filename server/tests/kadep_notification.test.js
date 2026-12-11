@@ -13,6 +13,7 @@ import {
   waitForKadepNotificationQueue,
 } from "../src/services/kadepNotificationService.js";
 import { todayWib } from "../src/services/loanService.js";
+import { ensureActivePeriod } from "./helpers/activePeriod.js";
 
 // ============================================================================
 // 1. UNIT TEST: URL Detail Approval & Template HTML Email Kadep
@@ -137,6 +138,7 @@ describe("Unit: Template Email Notifikasi Kadep", () => {
 
 describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
   let server;
+  let cleanupPeriod;
   let baseUrl;
   let borrowerId;
   let borrowerToken;
@@ -163,6 +165,7 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
       server = app.listen(0, "127.0.0.1", resolve);
     });
     baseUrl = `http://127.0.0.1:${server.address().port}`;
+    cleanupPeriod = await ensureActivePeriod();
 
     const hash = await bcrypt.hash("password123", 10);
 
@@ -245,6 +248,7 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
       }
       if (itemId) await db.query("DELETE FROM items WHERE item_id = $1", [itemId]);
       if (categoryId) await db.query("DELETE FROM item_categories WHERE category_id = $1", [categoryId]);
+      if (cleanupPeriod) await cleanupPeriod();
       const userIds = [borrowerId, activeKadepId, activeKadep2Id, inactiveKadepId].filter(Boolean);
       if (userIds.length > 0) {
         await db.query("DELETE FROM user_gamifications WHERE user_id = ANY($1::int[])", [userIds]);

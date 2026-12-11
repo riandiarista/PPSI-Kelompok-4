@@ -5,6 +5,8 @@ import { useAuth } from './auth/authContext'
 import AppLayout from './components/AppLayout'
 import { homeFor, MENUS } from './navigation'
 import LoginPage from './pages/LoginPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import KelolaAkunPage from './pages/KelolaAkunPage'
 import KelolaInventarisPage from './pages/KelolaInventarisPage'
 import KatalogBarangPage from './pages/KatalogBarangPage'
@@ -39,6 +41,8 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/lupa-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
 
       {Object.entries(MENUS).map(([role, menu]) => (
         <Route key={role} element={<RequireRole role={role} />}>

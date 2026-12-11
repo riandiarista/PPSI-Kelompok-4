@@ -652,8 +652,8 @@ export default function KelolaInventarisPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-[14px] border-collapse">
                   <thead>
-                    <tr className="border-b border-border-subtle/40 bg-surface/50 text-[12px] font-bold text-muted uppercase tracking-wider">
-                      <th className="py-3 px-4">Nama Barang</th>
+                    <tr className="border-b border-border-subtle/40 bg-surface/50 text-[12px] font-bold text-muted uppercase tracking-wider whitespace-nowrap">
+                      <th className="py-3 px-4 w-full">Nama Barang</th>
                       <th className="py-3 px-4">Kategori</th>
                       <th className="py-3 px-4">Kondisi Fisik</th>
                       <th className="py-3 px-4">Status Operasional</th>
@@ -681,7 +681,7 @@ export default function KelolaInventarisPage() {
                           }`}
                         >
                           {/* Nama Barang & Foto */}
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 min-w-[260px]">
                             <div className="flex items-center gap-3">
                               {item.image_url ? (
                                 <img
@@ -699,14 +699,14 @@ export default function KelolaInventarisPage() {
                                 </div>
                               )}
                               <div className="min-w-0">
-                                <div className="font-bold text-dark text-[14px] truncate">{item.item_name}</div>
+                                <div className="font-bold text-dark text-[14px] leading-snug line-clamp-2 break-words" title={item.item_name}>{item.item_name}</div>
                                 <div className="text-[12px] text-muted">ID: #{item.item_id}</div>
                               </div>
                             </div>
                           </td>
 
                           {/* Kategori */}
-                          <td className="py-3.5 px-4 font-medium text-dark text-[13px]">
+                          <td className="py-3.5 px-4 font-medium text-dark text-[13px] whitespace-nowrap">
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface text-navy font-semibold text-[12px] border border-border-subtle/40">
                               <Icon name="tag" size={12} />
                               {item.category_name}
@@ -714,7 +714,7 @@ export default function KelolaInventarisPage() {
                           </td>
 
                           {/* Kondisi Fisik */}
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-full text-[12px] font-bold border ${conditionMeta.badgeClass}`}
                             >
@@ -723,7 +723,7 @@ export default function KelolaInventarisPage() {
                           </td>
 
                           {/* Status Operasional */}
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-full text-[12px] font-bold border ${statusMeta.badgeClass}`}
                             >
@@ -732,7 +732,7 @@ export default function KelolaInventarisPage() {
                           </td>
 
                           {/* Keaktifan Katalog */}
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             {item.is_active ? (
                               <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold text-[13px]">
                                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
@@ -747,7 +747,7 @@ export default function KelolaInventarisPage() {
                           </td>
 
                           {/* Aksi */}
-                          <td className="py-3.5 px-4 text-right">
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
                               {/* Edit Button */}
                               <button

@@ -14,6 +14,7 @@
 import db from "../config/db.js";
 import { ROLES } from "../constants/roles.js";
 import { getPointSettings, describeSettings } from "./pointSettingsService.js";
+import { enqueueRewardWinnerNotification } from "./rewardWinnerNotificationService.js";
 
 const RESET_CONFIRMATION = "KONFIRMASI RESET";
 const DEFAULT_REWARD = "Peminjam Paling Disiplin";
@@ -481,6 +482,7 @@ async function finalizePeriod(periodId, manual = null) {
       users_reset: usersReset,
     });
     await client.query("COMMIT");
+    if (award?.award_id) enqueueRewardWinnerNotification(award.award_id);
     return { ...award, finalized_at: closed.finalized_at, users_reset: usersReset };
   } catch (err) {
     await client.query("ROLLBACK");

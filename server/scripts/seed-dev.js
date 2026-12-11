@@ -12,9 +12,7 @@ if (process.env.NODE_ENV === "production") {
 
 const PASSWORD = "password123";
 const USERS = [
-  { full_name: "Demo Peminjam", email: "peminjam@demo.test", role: "Peminjam" },
   { full_name: "Demo Tendik", email: "tendik@demo.test", role: "Tendik" },
-  { full_name: "Demo Kadep", email: "kadep@demo.test", role: "Kadep" },
 ];
 
 const client = new pg.Client({

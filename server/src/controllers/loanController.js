@@ -20,6 +20,19 @@ export async function checkAvailability(req, res, next) {
   }
 }
 
+// GET /api/loans/active-period -> periode reward yang sedang berjalan (null jika peminjaman belum dibuka)
+export async function getActivePeriod(req, res, next) {
+  try {
+    const period = await loanService.getActiveRewardPeriod();
+    res.json({
+      success: true,
+      data: { loans_open: Boolean(period), period, message: period ? null : loanService.NO_ACTIVE_PERIOD_MESSAGE },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // POST /api/loans/request  { purpose, items: [{ item_id, borrow_date, duration_days }] }
 export async function createLoanRequest(req, res, next) {
   try {

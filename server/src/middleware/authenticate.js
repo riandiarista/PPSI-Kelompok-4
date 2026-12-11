@@ -41,7 +41,7 @@ export async function authenticate(req, res, next) {
 
   const { rows } = await db.query(
     `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, u.is_active, u.registration_status,
-            u.auth_provider, u.avatar_url, u.must_change_password, r.role_name AS role,
+            u.auth_provider, u.avatar_url, u.must_change_password, u.password_changed_at, r.role_name AS role,
             u.frozen_until, u.frozen_reason, ${IS_FROZEN_SQL} AS is_frozen
        FROM users u
        JOIN roles r ON r.role_id = u.role_id
@@ -54,6 +54,18 @@ export async function authenticate(req, res, next) {
     return res.status(401).json({
       success: false,
       message: "Akun tidak ditemukan atau sudah dinonaktifkan",
+    });
+  }
+
+  // Token yang dibuat sebelum kata sandi direset tidak berlaku lagi
+  if (
+    user.password_changed_at
+    && Number.isFinite(payload.iat)
+    && payload.iat < Math.floor(new Date(user.password_changed_at).getTime() / 1000)
+  ) {
+    return res.status(401).json({
+      success: false,
+      message: "Kata sandi akun Anda telah diubah. Silakan login kembali.",
     });
   }
 

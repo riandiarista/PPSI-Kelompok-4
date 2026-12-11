@@ -11,6 +11,9 @@ router.use(authenticate);
 // GET /api/loans/availability -> cek ketersediaan & bentrok jadwal sebelum mengajukan
 router.get("/availability", authorize(...ACCESS.lihatBarang), loanController.checkAvailability);
 
+// GET /api/loans/active-period -> apakah peminjaman sedang dibuka (ada periode reward aktif)
+router.get("/active-period", authorize(...ACCESS.lihatBarang), loanController.getActivePeriod);
+
 // POST /api/loans/request -> ajukan peminjaman (hanya Peminjam)
 router.post("/request", authorize(...ACCESS.ajukanPeminjaman), loanController.createLoanRequest);
 
