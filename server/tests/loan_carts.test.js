@@ -130,9 +130,10 @@ test("Keranjang atomik, dengan jadwal, keputusan, serah terima, poin, dan email 
 
   await waitForKadepNotificationQueue();
   const kadepMails = emails.filter((mail) => mail.to === kadepEmail);
-  assert.equal(kadepMails.length, 3);
+  // Satu keranjang → satu email gabungan ke Kadep yang memuat seluruh barang.
+  assert.equal(kadepMails.length, 1);
   for (const item of [a, b, c]) {
-    assert.equal(kadepMails.filter((mail) => mail.text.includes(`request_id=${item.request_id}`)).length, 1);
+    assert.ok(kadepMails[0].text.includes(`request_id=${item.request_id}`));
   }
 
   assert.equal((await call(`/loans/${a.request_id}/approve`, kadepId, {})).status, 200);

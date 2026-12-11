@@ -335,7 +335,8 @@ export async function createLoanCart({ borrowerId, purpose, items }) {
     }
 
     await client.query("COMMIT");
-    for (const request of requests) enqueueNewLoanNotification(request.request_id);
+    // Satu email gabungan ke Kadep untuk seluruh barang dalam keranjang.
+    enqueueNewLoanNotification(requests.map((request) => request.request_id));
 
     return {
       ...cart,

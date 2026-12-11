@@ -4,6 +4,7 @@
  */
 
 import db from "../config/db.js";
+import { DEFAULT_POINT_RULES } from "../constants/pointRules.js";
 import { getTransporter, sendEmail } from "./emailService.js";
 import {
   escapeHtml,
@@ -339,8 +340,80 @@ function buildLifecycleEmail(event, context, clientUrl) {
     lines.push(`Keterlambatan: ${context.late_days} hari`);
     lines.push(`Perubahan poin: ${context.point_delta > 0 ? "+" : ""}${context.point_delta}`);
   }
-  lines.push("", `Lihat status: ${buildBorrowerStatusUrl(context.request_id, clientUrl)}`);
-  return { subject, text: lines.join("\n") };
+  const statusUrl = buildBorrowerStatusUrl(context.request_id, clientUrl);
+  lines.push("", `Lihat status: ${statusUrl}`);
+  return { subject, text: lines.join("\n"), html: buildLifecycleEmailHtml(event, context, statusUrl) };
+}
+
+const LIFECYCLE_HTML = {
+  rejected: {
+    title: "Pengajuan Peminjaman Ditolak",
+    intro: (item) => `Pengajuan peminjaman barang <strong>${item}</strong> Anda <strong>ditolak</strong>.`,
+  },
+  handed_over: {
+    title: "Barang Telah Diserahterimakan",
+    intro: (item) =>
+      `Barang <strong>${item}</strong> telah <strong>diserahterimakan</strong> kepada Anda. Harap kembalikan barang paling lambat pada:`,
+  },
+  returned: {
+    title: "Pengembalian Barang Dikonfirmasi",
+    intro: (item) => `Pengembalian barang <strong>${item}</strong> telah <strong>dikonfirmasi</strong> oleh Tendik.`,
+  },
+};
+
+function buildLifecycleEmailHtml(event, context, statusUrl) {
+  const cfg = LIFECYCLE_HTML[event];
+  const name = escapeHtml(context.borrower_name);
+  const item = escapeHtml(context.item_name);
+  const highlight = (value) =>
+    `<div style="background-color: #F8FAF9; border-left: 4px solid #1E3F70; padding: 12px 16px; margin: 16px 0; font-size: 15px;">
+    <strong>${escapeHtml(value)}</strong>
+  </div>`;
+  const row = (label, value) =>
+    `<tr><td style="padding: 6px 12px 6px 0; color: #64748B; font-size: 13.5px; vertical-align: top; white-space: nowrap;">${label}</td><td style="padding: 6px 0; font-size: 14px;">${escapeHtml(value)}</td></tr>`;
+
+  const rows = [
+    row("Pengajuan", `#${context.request_id}${context.cart_id ? ` · Keranjang #${context.cart_id}` : ""}`),
+    row("Jadwal peminjaman", formatLoanDateRangeWib(context.planned_start_at, context.planned_end_at)),
+  ];
+  let middle = "";
+  let note = "";
+  if (event === "rejected") {
+    rows.push(row("Alasan penolakan", context.reason));
+  } else if (event === "handed_over") {
+    middle = highlight(formatDateTimeWib(context.due_at));
+    rows.push(row("Diserahkan pada", formatDateTimeWib(context.handover_at)));
+    rows.push(row("Batas pengembalian", formatDateTimeWib(context.due_at)));
+    note = `<p>Harap pastikan barang dikembalikan ke Tenaga Kependidikan (Tendik) tepat waktu sebelum batas waktu tersebut.</p>
+  <div style="background-color: #FEF6E6; border: 1px solid #FFE8B8; border-radius: 6px; padding: 12px; margin: 16px 0; color: #855302; font-size: 13.5px;">
+    ⚠️ <strong>Perhatian:</strong> Keterlambatan pengembalian akan dikenakan pengurangan poin disiplin sebesar <strong>${Math.abs(DEFAULT_POINT_RULES.LATE_PER_DAY)} poin per hari</strong>.
+  </div>`;
+  } else {
+    const delta = Number(context.point_delta) || 0;
+    rows.push(row("Dikembalikan pada", formatDateTimeWib(context.returned_at)));
+    rows.push(row("Kondisi barang", RETURN_CONDITIONS[context.return_condition] || "-"));
+    rows.push(row("Keterlambatan", `${context.late_days ?? 0} hari`));
+    rows.push(row("Perubahan poin", `${delta > 0 ? "+" : ""}${delta}`));
+  }
+
+  return `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #14231F; max-width: 600px; margin: 0 auto; border: 1px solid #E5E7EB; border-radius: 8px; padding: 24px; background-color: #ffffff;">
+  <div style="border-bottom: 2px solid #1E3F70; padding-bottom: 12px; margin-bottom: 20px;">
+    <h2 style="color: #1E3F70; margin: 0; font-size: 20px;">${cfg.title}</h2>
+  </div>
+  <p>Halo <strong>${name}</strong>,</p>
+  <p>${cfg.intro(item)}</p>
+  ${middle}
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: 16px 0; border-collapse: collapse;">
+    ${rows.join("\n    ")}
+  </table>
+  ${note}
+  <p style="margin: 20px 0;">
+    <a href="${escapeHtml(statusUrl)}" target="_blank" style="display: inline-block; background-color: #1E3F70; color: #ffffff; text-decoration: none; font-weight: bold; padding: 10px 20px; border-radius: 6px;">Lihat Status Peminjaman</a>
+  </p>
+  <p>Terima kasih atas kerja samanya dalam menjaga inventaris departemen.</p>
+  <hr style="border: none; border-top: 1px solid #E5E7EB; margin: 24px 0 16px 0;" />
+  <p style="font-size: 12px; color: #71827D; margin: 0; text-align: center;">Email otomatis dari Enventory, jangan dibalas</p>
+</div>`;
 }
 
 async function getLifecycleContext(requestId, client) {
