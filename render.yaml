@@ -34,6 +34,12 @@ services:
         sync: false
       - key: AUTO_APPROVE_GOOGLE
         value: "false"
+      # Render free memblokir port SMTP: email production dikirim lewat web app
+      # Google Apps Script di akun Gmail pengirim.
+      - key: GAS_MAIL_URL
+        sync: false
+      - key: GAS_MAIL_SECRET
+        sync: false
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT
