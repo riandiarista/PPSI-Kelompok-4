@@ -1,8 +1,3 @@
-// Helper status freeze akun (#48).
-// Akun dianggap beku selama frozen_until masih di masa depan. Pengecekan dilakukan
-// di SQL (NOW()) agar tidak bergantung pada jam server Node.
-
-// Ekspresi SQL boolean untuk dipakai di SELECT. Alias tabel users harus "u".
 export const IS_FROZEN_SQL = "(u.frozen_until IS NOT NULL AND u.frozen_until > NOW())";
 
 const MAX_FREEZE_DAYS = 365;
@@ -15,16 +10,12 @@ function formatTanggal(value) {
   }).format(new Date(value));
 }
 
-/** Pesan untuk pengguna yang mencoba login / memakai token saat akunnya dibekukan. */
 export function frozenMessage(user) {
   const sampai = user.frozen_until ? ` sampai ${formatTanggal(user.frozen_until)} WIB` : "";
   const alasan = user.frozen_reason ? ` Alasan: ${user.frozen_reason}.` : "";
   return `Akun Anda dibekukan sementara${sampai}.${alasan} Hubungi Tendik jika ada pertanyaan.`;
 }
 
-/**
- * Validasi input freeze dari Tendik. Mengembalikan { until, reason } atau { error }.
- */
 export function parseFreezeInput(body, now = new Date()) {
   const reason = String(body?.reason || "").trim();
   const rawUntil = body?.until;

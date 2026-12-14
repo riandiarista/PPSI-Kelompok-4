@@ -11,7 +11,6 @@ import db from "../src/config/db.js";
 import * as loanService from "../src/services/loanService.js";
 
 test("Status & Notifikasi Peminjam (my-requests & my-notifications)", async (t) => {
-  // Ambil salah satu user peminjam yang ada
   const { rows: users } = await db.query(
     `SELECT u.user_id FROM users u JOIN roles r ON u.role_id = r.role_id WHERE r.role_name = 'Peminjam' LIMIT 1`
   );

@@ -1,21 +1,3 @@
-/**
- * passwordResetService.js — Lupa kata sandi (reset mandiri lewat email)
- *
- * Alur:
- *   1. POST /api/auth/forgot-password { email }
- *      Selalu membalas pesan yang sama agar email terdaftar tidak bisa ditebak.
- *      Bila akun memenuhi syarat, email berisi tautan reset dikirim di latar belakang.
- *   2. POST /api/auth/reset-password/verify { token }  -> cek tautan masih berlaku
- *   3. POST /api/auth/reset-password { token, new_password }
- *      Mengganti kata sandi, membatalkan token lain, memutus sesi lama
- *      (users.password_changed_at), lalu mengirim email pemberitahuan.
- *
- * Keamanan:
- *   - Token acak 32 byte; yang disimpan hanya hash SHA-256-nya.
- *   - Sekali pakai, kedaluwarsa (default 60 menit, PASSWORD_RESET_TTL_MINUTES).
- *   - Batas permintaan: per akun (3 / 15 menit) dan per IP (10 / 15 menit).
- */
-
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import db from "../config/db.js";
@@ -50,7 +32,6 @@ export function buildResetUrl(token, clientBaseUrl = null) {
   return `${resolveClientBaseUrl(clientBaseUrl)}/reset-password?token=${encodeURIComponent(token)}`;
 }
 
-/** Batas permintaan per IP (di memori). Mengembalikan true bila masih boleh. */
 function allowIp(ip, now = Date.now()) {
   if (!ip) return true;
   const hits = (ipHits.get(ip) || []).filter((t) => now - t < RATE_WINDOW_MS);
@@ -60,7 +41,6 @@ function allowIp(ip, now = Date.now()) {
   }
   hits.push(now);
   ipHits.set(ip, hits);
-  // Bersihkan entri lama sesekali agar Map tidak terus membesar
   if (ipHits.size > 5000) {
     for (const [key, list] of ipHits) {
       if (!list.some((t) => now - t < RATE_WINDOW_MS)) ipHits.delete(key);
@@ -69,12 +49,9 @@ function allowIp(ip, now = Date.now()) {
   return true;
 }
 
-/** Hanya untuk pengujian. */
 export function resetPasswordRateLimits() {
   ipHits.clear();
 }
-
-// ─── Template email ─────────────────────────────────────────────────────────
 
 function emailShell({ title, preheader, bodyHtml }) {
   return `<!DOCTYPE html>
@@ -236,12 +213,6 @@ function sendInBackground(to, content, label) {
   });
 }
 
-// ─── Logika utama ───────────────────────────────────────────────────────────
-
-/**
- * Meminta tautan reset. Tidak pernah membocorkan apakah email terdaftar.
- * Melempar 429 hanya bila batas per IP terlampaui.
- */
 export async function requestPasswordReset({ email, ip = null, clientUrl = null }) {
   const normalized = String(email || "").trim().toLowerCase();
   if (!normalized || normalized.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
@@ -259,7 +230,6 @@ export async function requestPasswordReset({ email, ip = null, clientUrl = null 
   );
   if (!user) return { sent: false, reason: "not_eligible" };
 
-  // Akun Google tanpa kata sandi: beri tahu cara masuk yang benar
   if (!user.password_hash) {
     sendInBackground(
       user.email,
@@ -279,7 +249,6 @@ export async function requestPasswordReset({ email, ip = null, clientUrl = null 
   const minutes = ttlMinutes();
   const token = crypto.randomBytes(32).toString("base64url");
 
-  // Hanya tautan terbaru yang berlaku
   await db.query(
     "UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL",
     [user.user_id]
@@ -328,14 +297,12 @@ function maskEmail(email) {
 export const INVALID_TOKEN_MESSAGE =
   "Tautan reset tidak valid atau sudah kedaluwarsa. Silakan minta tautan baru.";
 
-/** Mengecek tautan reset masih berlaku (untuk halaman reset sebelum form diisi). */
 export async function verifyResetToken(token) {
   const row = await findValidToken(db, token);
   if (!row) throw httpError(400, INVALID_TOKEN_MESSAGE);
   return { email: maskEmail(row.email) };
 }
 
-/** Mengganti kata sandi memakai token reset. */
 export async function resetPassword({ token, newPassword }) {
   const password = String(newPassword || "");
   if (password.length < MIN_PASSWORD_LENGTH) {

@@ -1,13 +1,5 @@
-/**
- * returnController.js — HTTP Controller untuk UC-14 (Konfirmasi Pengembalian)
- */
-
 import * as returnService from "../services/returnService.js";
 
-/**
- * GET /api/handover/active
- * Daftar transaksi yang sedang dipinjam (siap dikembalikan).
- */
 export async function getActiveLoans(req, res, next) {
   try {
     const items = await returnService.getActiveLoanTransactions();
@@ -17,11 +9,6 @@ export async function getActiveLoans(req, res, next) {
   }
 }
 
-/**
- * GET /api/handover/returns/:loanId/preview
- * Pratinjau perubahan poin sebelum konfirmasi pengembalian.
- * Query: ?return_condition=good|minor_damage|major_damage&returned_at=ISO_STRING
- */
 export async function previewReturn(req, res, next) {
   try {
     const loanId          = Number(req.params.loanId);
@@ -43,11 +30,6 @@ export async function previewReturn(req, res, next) {
   }
 }
 
-/**
- * POST /api/handover/returns/:loanId/confirm
- * Konfirmasi pengembalian dan kondisi barang.
- * Body: { return_condition, notes?, returned_at? }
- */
 export async function confirmReturn(req, res, next) {
   try {
     const loanId = Number(req.params.loanId);

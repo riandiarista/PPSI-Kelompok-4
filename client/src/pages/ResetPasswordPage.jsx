@@ -10,7 +10,6 @@ export default function ResetPasswordPage() {
   const [params] = useSearchParams()
   const token = params.get('token') || ''
 
-  // 'checking' | 'valid' | 'invalid' | 'done'
   const [status, setStatus] = useState(token ? 'checking' : 'invalid')
   const [maskedEmail, setMaskedEmail] = useState('')
   const [invalidMessage, setInvalidMessage] = useState('Tautan reset tidak lengkap. Silakan minta tautan baru.')

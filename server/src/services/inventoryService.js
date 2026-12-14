@@ -1,17 +1,6 @@
 import db from "../config/db.js";
 
-/**
- * Service untuk pengelolaan data Inventaris Barang dan Kategori Barang.
- * Mengimplementasikan aturan bisnis:
- * 1. Pemisahan tegas kondisi fisik (good, minor_damage, major_damage) dan status operasional (available, borrowed, maintenance, unavailable).
- * 2. Barang yang dinonaktifkan (is_active = false) tidak dapat dipinjam di katalog, riwayat peminjaman tetap utuh.
- * 3. Barang yang sedang berstatus 'borrowed' (Sedang dipinjam) dilarang keras untuk dinonaktifkan.
- * 4. Setiap penambahan, pengubahan, dan penonaktifan barang/kategori dicatat di tabel audit_logs.
- */
 
-// ==========================================
-// KELOLA KATEGORI BARANG
-// ==========================================
 
 export async function getAllCategories({ search = "" } = {}) {
   const params = [];
@@ -66,7 +55,6 @@ export async function createCategory({ category_name, actorUserId, actorName }) 
     throw err;
   }
 
-  // Cek duplikasi nama kategori
   const { rows: existing } = await db.query(
     "SELECT category_id FROM item_categories WHERE LOWER(category_name) = LOWER($1)",
     [name]
@@ -85,7 +73,6 @@ export async function createCategory({ category_name, actorUserId, actorName }) 
   );
   const newCat = rows[0];
 
-  // Catat audit log
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
      VALUES ($1, 'create_category', 'category', $2, $3)`,
@@ -118,7 +105,6 @@ export async function updateCategory({ category_id, category_name, actorUserId, 
     throw err;
   }
 
-  // Cek keberadaan kategori
   const { rows: currentRows } = await db.query(
     "SELECT category_id, category_name FROM item_categories WHERE category_id = $1",
     [id]
@@ -130,7 +116,6 @@ export async function updateCategory({ category_id, category_name, actorUserId, 
   }
   const oldCategory = currentRows[0];
 
-  // Cek duplikasi nama jika berganti nama
   const { rows: existing } = await db.query(
     "SELECT category_id FROM item_categories WHERE LOWER(category_name) = LOWER($1) AND category_id <> $2",
     [name, id]
@@ -151,7 +136,6 @@ export async function updateCategory({ category_id, category_name, actorUserId, 
   );
   const updatedCat = rows[0];
 
-  // Catat audit log
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
      VALUES ($1, 'update_category', 'category', $2, $3)`,
@@ -177,7 +161,6 @@ export async function deleteCategory({ category_id, actorUserId, actorName }) {
     throw err;
   }
 
-  // Cek keberadaan kategori
   const { rows: currentRows } = await db.query(
     "SELECT category_id, category_name FROM item_categories WHERE category_id = $1",
     [id]
@@ -189,7 +172,6 @@ export async function deleteCategory({ category_id, actorUserId, actorName }) {
   }
   const targetCategory = currentRows[0];
 
-  // Cek apakah masih ada barang yang terhubung ke kategori ini
   const { rows: itemRows } = await db.query(
     "SELECT COUNT(*)::int AS count FROM items WHERE category_id = $1",
     [id]
@@ -205,7 +187,6 @@ export async function deleteCategory({ category_id, actorUserId, actorName }) {
 
   await db.query("DELETE FROM item_categories WHERE category_id = $1", [id]);
 
-  // Catat audit log
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
      VALUES ($1, 'delete_category', 'category', $2, $3)`,
@@ -222,9 +203,6 @@ export async function deleteCategory({ category_id, actorUserId, actorName }) {
   return { success: true, message: `Kategori "${targetCategory.category_name}" berhasil dihapus` };
 }
 
-// ==========================================
-// KELOLA INVENTARIS BARANG
-// ==========================================
 
 export async function getItems({
   search = "",
@@ -286,7 +264,6 @@ export async function getItems({
 
   const { rows } = await db.query(query, params);
 
-  // Ambil data ringkasan statistik inventaris untuk kartu informasi Tendik
   const { rows: statsRows } = await db.query(`
     SELECT
       COUNT(*)::int AS total_items,
@@ -362,7 +339,6 @@ export async function createItem({
     throw err;
   }
 
-  // Validasi kategori ada di database
   const { rows: catRows } = await db.query(
     "SELECT category_id, category_name FROM item_categories WHERE category_id = $1",
     [catId]
@@ -374,7 +350,6 @@ export async function createItem({
   }
   const categoryName = catRows[0].category_name;
 
-  // Validasi domain kondisi fisik
   const validConditions = ["good", "minor_damage", "major_damage"];
   if (!validConditions.includes(item_condition)) {
     const err = new Error("Kondisi fisik barang tidak valid (pilih: good, minor_damage, atau major_damage)");
@@ -382,7 +357,6 @@ export async function createItem({
     throw err;
   }
 
-  // Validasi domain status ketersediaan
   const validStatuses = ["available", "borrowed", "maintenance", "unavailable"];
   if (!validStatuses.includes(availability_status)) {
     const err = new Error("Status operasional barang tidak valid (pilih: available, borrowed, maintenance, atau unavailable)");
@@ -401,7 +375,6 @@ export async function createItem({
   const newItem = rows[0];
   newItem.category_name = categoryName;
 
-  // Catat ke audit log
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
      VALUES ($1, 'create_item', 'item', $2, $3)`,
@@ -454,7 +427,6 @@ export async function updateItem({
     throw err;
   }
 
-  // Cek keberadaan barang
   const { rows: currentRows } = await db.query(
     "SELECT item_id, item_name, category_id, item_condition, availability_status, image_url, is_active FROM items WHERE item_id = $1",
     [id]
@@ -466,7 +438,6 @@ export async function updateItem({
   }
   const oldItem = currentRows[0];
 
-  // Cek keberadaan kategori
   const { rows: catRows } = await db.query(
     "SELECT category_id, category_name FROM item_categories WHERE category_id = $1",
     [catId]
@@ -478,7 +449,6 @@ export async function updateItem({
   }
   const categoryName = catRows[0].category_name;
 
-  // Validasi nilai kondisi fisik
   const validConditions = ["good", "minor_damage", "major_damage"];
   if (item_condition && !validConditions.includes(item_condition)) {
     const err = new Error("Kondisi fisik barang tidak valid");
@@ -486,7 +456,6 @@ export async function updateItem({
     throw err;
   }
 
-  // Validasi nilai status ketersediaan
   const validStatuses = ["available", "borrowed", "maintenance", "unavailable"];
   if (availability_status && !validStatuses.includes(availability_status)) {
     const err = new Error("Status ketersediaan barang tidak valid");
@@ -494,7 +463,6 @@ export async function updateItem({
     throw err;
   }
 
-  // Aturan Bisnis: Barang yang sedang berstatus 'borrowed' atau memiliki transaksi peminjaman aktif dilarang diedit
   if (oldItem.availability_status === "borrowed") {
     const err = new Error(
       `Barang "${oldItem.item_name}" sedang berstatus 'Sedang dipinjam'. Data barang yang sedang dipinjam tidak dapat diedit hingga dikembalikan.`
@@ -540,7 +508,6 @@ export async function updateItem({
   const updatedItem = rows[0];
   updatedItem.category_name = categoryName;
 
-  // Catat audit log
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
      VALUES ($1, 'update_item', 'item', $2, $3)`,
@@ -581,7 +548,6 @@ export async function toggleItemActive({ item_id, is_active, actorUserId, actorN
 
   const targetActive = Boolean(is_active);
 
-  // Cek keberadaan barang dan status ketersediaan saat ini
   const { rows: currentRows } = await db.query(
     `SELECT i.item_id, i.item_name, i.availability_status, i.is_active, c.category_name
        FROM items i
@@ -598,10 +564,7 @@ export async function toggleItemActive({ item_id, is_active, actorUserId, actorN
 
   const currentItem = currentRows[0];
 
-  // ATURAN BISNIS UTAMA:
-  // "Barang yang sedang berstatus Sedang dipinjam dilarang keras untuk dinonaktifkan oleh Tendik"
   if (!targetActive) {
-    // 1. Cek langsung dari availability_status
     if (currentItem.availability_status === "borrowed") {
       const err = new Error(
         `Barang "${currentItem.item_name}" sedang berstatus 'Sedang dipinjam'. Barang yang sedang dipinjam dilarang keras untuk dinonaktifkan.`
@@ -610,7 +573,6 @@ export async function toggleItemActive({ item_id, is_active, actorUserId, actorN
       throw err;
     }
 
-    // 2. Cek apakah ada transaksi peminjaman aktif yang belum selesai di loan_transactions
     const { rows: activeLoans } = await db.query(
       `SELECT lt.loan_id
          FROM loan_transactions lt
@@ -640,7 +602,6 @@ export async function toggleItemActive({ item_id, is_active, actorUserId, actorN
   const updatedItem = rows[0];
   updatedItem.category_name = currentItem.category_name;
 
-  // Catat audit log
   await db.query(
     `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
      VALUES ($1, 'toggle_item_active', 'item', $2, $3)`,

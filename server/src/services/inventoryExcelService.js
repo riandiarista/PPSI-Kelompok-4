@@ -1,25 +1,7 @@
-/**
- * inventoryExcelService.js — Ekspor & Impor data inventaris barang dalam format Excel (.xlsx).
- *
- * Kolom Excel mengikuti kolom tabel `items` di database:
- *   Nama Barang        -> items.item_name            (wajib, 2–150 karakter)
- *   Kategori           -> item_categories.category_name (dibuat otomatis jika belum ada)
- *   Kondisi Fisik      -> items.item_condition       (Baik / Rusak Ringan / Rusak Berat)
- *   Status Operasional -> items.availability_status  (Tersedia / Perbaikan / Tidak Tersedia)
- *   Aktif di Katalog   -> items.is_active            (Ya / Tidak)
- *
- * Impor juga dapat membaca file pengadaan (mis. "Data Inventaris FBS.xlsx") karena
- * baris header dicari otomatis dan kolom "Uraian Barang" dikenali sebagai Nama Barang.
- * Kolom lain yang tidak ada di database (No, Deskripsi, Vol, Satuan, Kode Barang, ID) diabaikan.
- */
-
 import ExcelJS from "exceljs";
 import db from "../config/db.js";
 import * as inventoryService from "./inventoryService.js";
 
-/**
- * ExcelJS menyimpan tanggal sebagai UTC; geser +7 jam agar jam yang tampil di Excel = WIB.
- */
 export function toWibExcelDate(value) {
   if (!value) return null;
   return new Date(new Date(value).getTime() + 7 * 60 * 60 * 1000);
@@ -41,7 +23,6 @@ export const STATUS_LABELS = {
   unavailable: "Tidak Tersedia",
 };
 
-// Status yang boleh diisi lewat impor ('borrowed' hanya boleh lewat proses serah terima)
 const IMPORTABLE_STATUS_LABELS = ["Tersedia", "Perbaikan", "Tidak Tersedia"];
 
 function normalizeKey(value) {
@@ -53,7 +34,6 @@ function normalizeKey(value) {
     .trim();
 }
 
-// Alias header -> field database
 const HEADER_ALIASES = {
   item_name: ["nama barang", "uraian barang", "nama", "item name", "barang"],
   category_name: ["kategori", "kategori barang", "category", "category name"],
@@ -103,7 +83,6 @@ function httpError(status, message) {
   return err;
 }
 
-/** Mengubah nilai sel ExcelJS (rich text, formula, hyperlink, dll.) menjadi string polos. */
 function cellText(value) {
   if (value === null || value === undefined) return "";
   if (typeof value === "object") {
@@ -148,14 +127,7 @@ function addListValidation(sheet, column, values, fromRow, toRow) {
   }
 }
 
-// ==========================================
-// EKSPOR
-// ==========================================
 
-/**
- * Membuat file Excel berisi data inventaris (mengikuti filter yang sama dengan daftar barang).
- * @returns {Promise<{buffer: Buffer, filename: string, count: number}>}
- */
 export async function exportInventoryToExcel(filters = {}, now = new Date()) {
   const { items, stats } = await inventoryService.getItems(filters);
 
@@ -233,9 +205,6 @@ export async function exportInventoryToExcel(filters = {}, now = new Date()) {
   return { buffer, filename: `data-inventaris-${datePart}.xlsx`, count: items.length };
 }
 
-// ==========================================
-// EKSPOR LAPORAN INVENTARIS (Tendik & Kadep)
-// ==========================================
 
 function filterDescription(filters) {
   const parts = [];
@@ -246,10 +215,6 @@ function filterDescription(filters) {
   return parts.length ? parts.join(" • ") : "Semua barang";
 }
 
-/**
- * Laporan inventaris dalam Excel: sheet "Ringkasan" (rekap per status, kondisi, kategori)
- * dan sheet "Daftar Barang". Filter sama dengan tab Laporan Inventaris (status & pencarian).
- */
 export async function exportInventoryReportToExcel(filters = {}, { exportedBy = "-", now = new Date() } = {}) {
   const { items } = await inventoryService.getItems(filters);
 
@@ -266,7 +231,6 @@ export async function exportInventoryReportToExcel(filters = {}, { exportedBy = 
   workbook.creator = "Enventory UNP";
   workbook.created = now;
 
-  // ---------- Sheet 1: Ringkasan ----------
   const summary = workbook.addWorksheet("Ringkasan");
   summary.columns = [{ width: 34 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }];
 
@@ -292,7 +256,6 @@ export async function exportInventoryReportToExcel(filters = {}, { exportedBy = 
 
   const countBy = (fn) => items.reduce((acc, it) => acc.set(fn(it), (acc.get(fn(it)) || 0) + 1), new Map());
 
-  // Rekap status & kondisi
   let r = 9;
   const section = (label) => {
     summary.getCell(`A${r}`).value = label;
@@ -328,7 +291,6 @@ export async function exportInventoryReportToExcel(filters = {}, { exportedBy = 
     Object.entries(CONDITION_LABELS).map(([key, label]) => [label, byCondition.get(key) || 0])
   );
 
-  // Rekap per kategori
   const categories = new Map();
   for (const it of items) {
     const c = categories.get(it.category_name) || { total: 0, available: 0, borrowed: 0, maintenance: 0, damaged: 0 };
@@ -347,7 +309,6 @@ export async function exportInventoryReportToExcel(filters = {}, { exportedBy = 
       .map(([name, c]) => [name, c.total, c.available, c.borrowed, c.maintenance, c.damaged])
   );
 
-  // ---------- Sheet 2: Daftar Barang ----------
   const list = workbook.addWorksheet("Daftar Barang", { views: [{ state: "frozen", ySplit: 1 }] });
   list.columns = [
     { header: "No", key: "no", width: 6 },
@@ -380,9 +341,6 @@ export async function exportInventoryReportToExcel(filters = {}, { exportedBy = 
   return { buffer, filename: `laporan-inventaris-${datePart}.xlsx`, count: items.length };
 }
 
-// ==========================================
-// TEMPLATE IMPOR
-// ==========================================
 
 export async function buildImportTemplate() {
   const categories = await inventoryService.getAllCategories();
@@ -437,9 +395,6 @@ export async function buildImportTemplate() {
   return { buffer, filename: "template-impor-inventaris.xlsx" };
 }
 
-// ==========================================
-// IMPOR
-// ==========================================
 
 function detectHeader(sheet) {
   const maxRow = Math.min(sheet.rowCount, HEADER_SCAN_ROWS);
@@ -461,9 +416,6 @@ function detectHeader(sheet) {
   return null;
 }
 
-/**
- * Membaca workbook Excel dan mengembalikan baris mentah (belum divalidasi).
- */
 export async function parseInventoryWorkbook(buffer) {
   const workbook = new ExcelJS.Workbook();
   try {
@@ -495,7 +447,6 @@ export async function parseInventoryWorkbook(buffer) {
     const get = (field) => {
       if (found.columns[field] === undefined) return "";
       const cell = row.getCell(found.columns[field]);
-      // Sel lanjutan dari merge cell mengembalikan nilai sel induknya; abaikan agar baris tidak terhitung ganda
       if (cell.isMerged && cell.master && cell.master.address !== cell.address) return "";
       return cleanText(cell.value);
     };
@@ -509,7 +460,6 @@ export async function parseInventoryWorkbook(buffer) {
       is_active: get("is_active"),
     };
 
-    // Lewati baris yang benar-benar kosong (mis. baris sisa merge cell)
     if (!raw.item_name && !raw.category_name && !raw.item_condition && !raw.availability_status) continue;
     rows.push(raw);
   }
@@ -526,9 +476,6 @@ export async function parseInventoryWorkbook(buffer) {
   };
 }
 
-/**
- * Validasi satu baris -> { data, errors }
- */
 function validateRow(raw, defaultCategoryName) {
   const errors = [];
 
@@ -569,14 +516,6 @@ function validateRow(raw, defaultCategoryName) {
   };
 }
 
-/**
- * Memeriksa (dryRun = true) atau menyimpan (dryRun = false) data inventaris dari file Excel.
- *
- * - Baris valid disimpan dalam satu transaksi; baris error tidak disimpan dan dilaporkan.
- * - Kategori yang belum ada dibuat otomatis (pencocokan nama tidak peka huruf besar/kecil).
- * - skipExisting = true: barang dengan nama + kategori yang sama persis dengan data di database
- *   dilewati agar impor ulang file yang sama tidak menggandakan data.
- */
 export async function importInventoryFromExcel({
   buffer,
   defaultCategoryId = null,
@@ -658,7 +597,6 @@ export async function importInventoryFromExcel({
   try {
     await client.query("BEGIN");
 
-    // Buat kategori baru (aman terhadap kategori yang dibuat bersamaan)
     for (const name of newCategoryNames) {
       const { rows } = await client.query(
         `INSERT INTO item_categories (category_name) VALUES ($1)

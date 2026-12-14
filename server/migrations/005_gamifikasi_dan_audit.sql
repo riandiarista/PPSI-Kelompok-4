@@ -1,5 +1,3 @@
--- Poin pengguna dan log aktivitas
-
 CREATE TABLE user_gamifications (
   user_id          INTEGER PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
   point_balance    INTEGER NOT NULL DEFAULT 0,
@@ -11,7 +9,6 @@ CREATE TRIGGER trg_user_gamifications_updated_at
   BEFORE UPDATE ON user_gamifications
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- Buku besar poin: satu baris untuk setiap perubahan poin
 CREATE TABLE point_transactions (
   point_transaction_id SERIAL PRIMARY KEY,
   user_id              INTEGER NOT NULL REFERENCES users(user_id),
@@ -26,7 +23,6 @@ CREATE TABLE point_transactions (
 CREATE INDEX idx_point_transactions_user ON point_transactions(user_id, created_at);
 CREATE INDEX idx_point_transactions_loan ON point_transactions(loan_id);
 
--- Riwayat aktivitas. Hanya boleh ditambah, tidak boleh diubah atau dihapus.
 CREATE TABLE audit_logs (
   audit_id       SERIAL PRIMARY KEY,
   actor_user_id  INTEGER REFERENCES users(user_id) ON DELETE SET NULL,

@@ -18,7 +18,6 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-screen bg-surface lg:flex">
-      {/* Bar atas khusus layar kecil */}
       <header className="flex items-center justify-between bg-navy px-4 py-3 lg:hidden">
         <Brand compact />
         <button

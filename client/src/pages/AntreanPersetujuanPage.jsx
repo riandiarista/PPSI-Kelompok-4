@@ -3,12 +3,10 @@ import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
-// Format "YYYY-MM-DD" hari ini dalam WIB
 function todayWib() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
 }
 
-// Format tanggal "2026-11-20" -> "20 Nov 2026"
 function formatTanggal(dateStr) {
   if (!dateStr) return '-'
   try {
@@ -24,7 +22,6 @@ function formatTanggal(dateStr) {
   }
 }
 
-// Format rentang [mulai, selesai) -> "20 – 21 Nov 2026"
 function formatRentang(start, end) {
   if (!start || !end) return '-'
   try {
@@ -44,7 +41,6 @@ function formatRentang(start, end) {
   }
 }
 
-// Format waktu lengkap
 function formatDateTime(isoStr) {
   if (!isoStr) return '-'
   try {
@@ -65,7 +61,6 @@ export default function AntreanPersetujuanPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const targetRequestIdParam = Number(searchParams.get('request_id') || searchParams.get('requestId'))
 
-  // State data utama
   const [items, setItems] = useState([])
   const [priorityData, setPriorityData] = useState(null)
   const [counts, setCounts] = useState({ ready: 0, scheduled: 0, history: 0 })
@@ -73,15 +68,12 @@ export default function AntreanPersetujuanPage() {
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
-  // State navigasi tab ('queue' | 'priority' | 'scheduled' | 'history')
   const [activeTab, setActiveTab] = useState('queue')
   const [search, setSearch] = useState('')
-  const [filterOverlap, setFilterOverlap] = useState('all') // 'all' | 'has_overlap'
+  const [filterOverlap, setFilterOverlap] = useState('all')
 
-  // Toast notifikasi
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' })
 
-  // State Modals
   const [detailItem, setDetailItem] = useState(null)
   const [approveModal, setApproveModal] = useState({ open: false, item: null, loading: false })
   const [rejectModal, setRejectModal] = useState({
@@ -111,7 +103,6 @@ export default function AntreanPersetujuanPage() {
     setRefreshKey((k) => k + 1)
   }
 
-  // Fetch antrean dari server
   useEffect(() => {
     let cancelled = false
 
@@ -158,7 +149,6 @@ export default function AntreanPersetujuanPage() {
     }
   }, [activeTab, refreshKey, search])
 
-  // Deep-link dari CTA email "Tinjau Pengajuan" (?request_id=123)
   useEffect(() => {
     if (!Number.isInteger(targetRequestIdParam) || targetRequestIdParam <= 0) return
 
@@ -204,7 +194,6 @@ export default function AntreanPersetujuanPage() {
     }
   }
 
-  // Filter pencarian dan overlap
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
       const q = search.trim().toLowerCase()
@@ -225,7 +214,6 @@ export default function AntreanPersetujuanPage() {
     })
   }, [items, search, filterOverlap])
 
-  // Handler Persetujuan (Approve)
   const handleApprove = async () => {
     const item = approveModal.item
     if (!item) return
@@ -246,7 +234,6 @@ export default function AntreanPersetujuanPage() {
     } catch (err) {
       setApproveModal((prev) => ({ ...prev, loading: false }))
       if (err.status === 409) {
-        // Bentrok jadwal (misal 23P01) atau pengajuan expired / sudah diputuskan
         if (err.conflicts && err.conflicts.length > 0) {
           setConflictModal({
             open: true,
@@ -263,7 +250,6 @@ export default function AntreanPersetujuanPage() {
     }
   }
 
-  // Handler Penolakan (Reject)
   const handleReject = async () => {
     const item = rejectModal.item
     if (!item) return
@@ -301,7 +287,6 @@ export default function AntreanPersetujuanPage() {
 
   return (
     <div className="space-y-6">
-      {/* Toast Alert */}
       {toast.show && (
         <div
           className={`fixed bottom-5 right-5 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium shadow-lg transition-all ${
@@ -320,7 +305,6 @@ export default function AntreanPersetujuanPage() {
         </div>
       )}
 
-      {/* Header Halaman */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-[#14231F]">
@@ -347,7 +331,6 @@ export default function AntreanPersetujuanPage() {
         </div>
       </div>
 
-      {/* Ringkasan Statistik Kartu */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div
           onClick={() => changeTab('queue')}
@@ -444,9 +427,7 @@ export default function AntreanPersetujuanPage() {
         </div>
       </div>
 
-      {/* Konten Utama */}
       <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
-        {/* Navigasi Tab */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200/80 pb-4">
           <div className="flex flex-wrap gap-2">
             <button
@@ -531,7 +512,6 @@ export default function AntreanPersetujuanPage() {
             </button>
           </div>
 
-          {/* Filter & Pencarian */}
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative min-w-[220px]">
               <Icon
@@ -561,7 +541,6 @@ export default function AntreanPersetujuanPage() {
           </div>
         </div>
 
-        {/* Banner Penjelasan Sesuai Tab */}
         {activeTab === 'priority' && (
           <div className="my-3.5 flex items-start gap-3 rounded-[12px] bg-[#EEF2F6] border border-[#CBD5E1] p-4 text-[13px] leading-relaxed text-[#1E3F70]">
             <Icon name="award" size={22} className="mt-0.5 shrink-0 text-[#1E3F70]" />
@@ -601,7 +580,6 @@ export default function AntreanPersetujuanPage() {
           </div>
         )}
 
-        {/* Konten Tab Rekomendasi Prioritas Khusus Kadep */}
         {activeTab === 'priority' ? (
           loading ? (
             <div className="flex flex-col items-center justify-center py-16 text-[#4A5B56]">
@@ -633,7 +611,6 @@ export default function AntreanPersetujuanPage() {
                   key={group.group_key || `${group.item_id}-${group.loan_date}`}
                   className="rounded-[14px] border border-neutral-200/90 bg-white shadow-xs overflow-hidden"
                 >
-                  {/* Header Grup Barang & Tanggal */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-neutral-50/80 px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1E3F70] text-white">
@@ -667,7 +644,6 @@ export default function AntreanPersetujuanPage() {
                     </div>
                   </div>
 
-                  {/* Tabel Peminjam per Tanggal */}
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-[13px]">
                       <thead>
@@ -696,7 +672,6 @@ export default function AntreanPersetujuanPage() {
                                   : 'hover:bg-neutral-50/60'
                               }`}
                             >
-                              {/* 1. Kolom Peringkat */}
                               <td className="py-3.5 px-3.5 align-top text-center">
                                 {item.rank === 1 ? (
                                   <span className="inline-flex flex-col items-center justify-center h-8 w-8 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-bold text-[12.5px] shadow-2xs">
@@ -717,7 +692,6 @@ export default function AntreanPersetujuanPage() {
                                 )}
                               </td>
 
-                              {/* 2. Kolom Nama Peminjam */}
                               <td className="py-3.5 px-3.5 align-top">
                                 <div className="font-bold text-[#14231F] flex items-center gap-1.5">
                                   <span>{item.borrower_name || 'Tanpa Nama'}</span>
@@ -733,7 +707,6 @@ export default function AntreanPersetujuanPage() {
                                 </div>
                               </td>
 
-                              {/* 3. Kolom Total Poin */}
                               <td className="py-3.5 px-3.5 align-top">
                                 <div className="inline-flex items-baseline gap-1">
                                   <span className="text-[16px] font-extrabold text-[#1E3F70]">
@@ -746,13 +719,11 @@ export default function AntreanPersetujuanPage() {
                                 </div>
                               </td>
 
-                              {/* 4. Kolom Perbandingan Poin Antar Peminjam di Tanggal Sama */}
                               <td className="py-3.5 px-3.5 align-top max-w-[210px]">
                                 <div className="text-[12px] font-medium text-[#14231F]">
                                   {item.point_comparison}
                                 </div>
 
-                                {/* Visual Bar Komparasi terhadap Poin Maksimal */}
                                 {group.max_points > 0 && (
                                   <div className="mt-1.5 w-full bg-neutral-100 rounded-full h-1.5 overflow-hidden">
                                     <div
@@ -769,7 +740,6 @@ export default function AntreanPersetujuanPage() {
                                   </div>
                                 )}
 
-                                {/* Indikator Tie Breaker bila Poin Sama */}
                                 {item.tie_breaker_applied && (
                                   <div className="mt-1.5 flex items-start gap-1 rounded bg-amber-50 p-1.5 text-[11px] text-amber-800 border border-amber-200">
                                     <Icon name="clock" size={13} className="shrink-0 mt-0.5" />
@@ -778,7 +748,6 @@ export default function AntreanPersetujuanPage() {
                                 )}
                               </td>
 
-                              {/* 5. Kolom Barang & Jadwal */}
                               <td className="py-3.5 px-3.5 align-top">
                                 <div className="font-semibold text-[#14231F]">{item.item_name}</div>
                                 <div className="text-[11.5px] text-[#71827D]">{item.category_name}</div>
@@ -789,14 +758,12 @@ export default function AntreanPersetujuanPage() {
                                 </div>
                               </td>
 
-                              {/* 6. Kolom Keperluan */}
                               <td className="py-3.5 px-3.5 align-top max-w-[180px]">
                                 <p className="line-clamp-2 text-[12px] text-[#4A5B56]" title={item.purpose}>
                                   &ldquo;{item.purpose}&rdquo;
                                 </p>
                               </td>
 
-                              {/* 7. Kolom Status Rekomendasi */}
                               <td className="py-3.5 px-3.5 align-top">
                                 {isRecommended ? (
                                   <span className="inline-flex items-center gap-1 rounded-[6px] border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[12px] font-bold text-emerald-800 shadow-2xs">
@@ -814,7 +781,6 @@ export default function AntreanPersetujuanPage() {
                                 </p>
                               </td>
 
-                              {/* 8. Kolom Aksi Kadep (Non-Binding Decisions) */}
                               <td className="py-3.5 px-3.5 align-top text-right">
                                 <div className="flex items-center justify-end gap-1.5">
                                   <button
@@ -915,7 +881,6 @@ export default function AntreanPersetujuanPage() {
                       key={item.request_id}
                       className="transition-colors hover:bg-neutral-50/60"
                     >
-                      {/* Kolom Peminjam */}
                       <td className="py-3.5 px-3.5 align-top">
                         <div className="font-semibold text-[#14231F]">
                           {item.borrower_name || 'Tanpa Nama'}
@@ -936,14 +901,12 @@ export default function AntreanPersetujuanPage() {
                         </div>
                       </td>
 
-                      {/* Kolom Barang */}
                       <td className="py-3.5 px-3.5 align-top">
                         <div className="font-medium text-[#14231F]">{item.item_name}</div>
                         <div className="text-[12px] text-[#71827D]">{item.category_name}</div>
                         {item.cart_id && <div className="text-[12px] text-[#71827D]">Keranjang #{item.cart_id}</div>}
                       </td>
 
-                      {/* Kolom Jadwal Pinjam */}
                       <td className="py-3.5 px-3.5 align-top">
                         <div className="font-medium text-[#14231F]">
                           {formatRentang(item.planned_start_at, item.planned_end_at)}
@@ -961,17 +924,14 @@ export default function AntreanPersetujuanPage() {
                         )}
                       </td>
 
-                      {/* Kolom Keperluan */}
                       <td className="py-3.5 px-3.5 align-top max-w-[220px]">
                         <p className="line-clamp-2 text-[#4A5B56]" title={item.purpose}>
                           {item.purpose}
                         </p>
                       </td>
 
-                      {/* Kolom Status & Penanda Overlap */}
                       <td className="py-3.5 px-3.5 align-top">
                         <div className="flex flex-col gap-1.5 items-start">
-                          {/* Badge Status Permohonan */}
                           {(item.decision === 'approved' || item.request_status === 'approved') && (
                             <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#D4EDDA] bg-[#EBF7EE] px-2 py-0.5 text-[11.5px] font-semibold text-[#1E7E34]">
                               <Icon name="check" size={13} />
@@ -991,7 +951,6 @@ export default function AntreanPersetujuanPage() {
                             </span>
                           )}
 
-                          {/* Peringatan Expired */}
                           {isExpired && isPending && (
                             <span
                               className="inline-flex items-center gap-1 rounded-[6px] border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700"
@@ -1002,7 +961,6 @@ export default function AntreanPersetujuanPage() {
                             </span>
                           )}
 
-                          {/* Peringatan Bentrok dengan Approved */}
                           {hasApprovedOverlaps && isPending && (
                             <span
                               className="inline-flex items-center gap-1 rounded-[6px] border border-red-300 bg-red-100/70 px-2 py-0.5 text-[11px] font-medium text-red-800"
@@ -1013,7 +971,6 @@ export default function AntreanPersetujuanPage() {
                             </span>
                           )}
 
-                          {/* Penanda Beririsan dengan Pending Lain */}
                           {hasPendingOverlaps && isPending && (
                             <span
                               className="inline-flex items-center gap-1 rounded-[6px] border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
@@ -1024,7 +981,6 @@ export default function AntreanPersetujuanPage() {
                             </span>
                           )}
 
-                          {/* Detail Penolakan di Tab Riwayat */}
                           {item.request_status === 'rejected' && item.rejection_reason && (
                             <div className="mt-1 text-[11.5px] text-[#71827D] italic">
                               Alasan: &ldquo;{item.rejection_reason}&rdquo;
@@ -1033,7 +989,6 @@ export default function AntreanPersetujuanPage() {
                         </div>
                       </td>
 
-                      {/* Kolom Aksi */}
                       <td className="py-3.5 px-3.5 align-top text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           {isPending ? (
@@ -1096,9 +1051,6 @@ export default function AntreanPersetujuanPage() {
         )}
       </div>
 
-      {/* ======================================================== */}
-      {/* MODAL 1: KONFIRMASI PERSETUJUAN                          */}
-      {/* ======================================================== */}
       {approveModal.open && approveModal.item && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-[16px] bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
@@ -1120,7 +1072,6 @@ export default function AntreanPersetujuanPage() {
               </button>
             </div>
 
-            {/* Peringatan Expired jika batas waktu lewat */}
             {approveModal.item.is_expired && (
               <div className="mt-4 rounded-[10px] border border-red-300 bg-red-50 p-3 text-[12.5px] leading-relaxed text-red-800">
                 <div className="font-semibold flex items-center gap-1">
@@ -1131,7 +1082,6 @@ export default function AntreanPersetujuanPage() {
               </div>
             )}
 
-            {/* Peringatan Bentrok Jadwal Beririsan */}
             {approveModal.item.pending_overlaps > 0 && !approveModal.item.is_expired && (
               <div className="mt-4 rounded-[10px] border border-amber-300 bg-amber-50 p-3 text-[12.5px] leading-relaxed text-amber-800">
                 <div className="font-semibold flex items-center gap-1">
@@ -1142,7 +1092,6 @@ export default function AntreanPersetujuanPage() {
               </div>
             )}
 
-            {/* Ringkasan Data Pengajuan */}
             <div className="mt-4 space-y-2.5 rounded-[12px] bg-neutral-50 p-3.5 text-[13px]">
               <div className="flex justify-between border-b border-neutral-200/70 pb-2">
                 <span className="text-[#71827D]">Peminjam:</span>
@@ -1195,9 +1144,6 @@ export default function AntreanPersetujuanPage() {
         </div>
       )}
 
-      {/* ======================================================== */}
-      {/* MODAL 2: PENOLAKAN DENGAN ALASAN WAJIB                   */}
-      {/* ======================================================== */}
       {rejectModal.open && rejectModal.item && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-[16px] bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
@@ -1225,7 +1171,6 @@ export default function AntreanPersetujuanPage() {
               <strong>{formatRentang(rejectModal.item.planned_start_at, rejectModal.item.planned_end_at)}</strong>.
             </div>
 
-            {/* Form Input Alasan Penolakan */}
             <div className="mt-4">
               <label
                 htmlFor="rejection-reason"
@@ -1288,9 +1233,6 @@ export default function AntreanPersetujuanPage() {
         </div>
       )}
 
-      {/* ======================================================== */}
-      {/* MODAL 3: PERINGATAN BENTROK JADWAL (CONFLICT ALERT 409)  */}
-      {/* ======================================================== */}
       {conflictModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-[16px] bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
@@ -1342,9 +1284,6 @@ export default function AntreanPersetujuanPage() {
         </div>
       )}
 
-      {/* ======================================================== */}
-      {/* MODAL 4: DETAIL PENGAJUAN LENGKAP                        */}
-      {/* ======================================================== */}
       {detailItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-[16px] bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">

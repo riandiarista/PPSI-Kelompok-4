@@ -4,21 +4,6 @@ import { enqueueNewLoanNotification } from "./kadepNotificationService.js";
 import { enqueueLoanApprovedNotification } from "./tendikNotificationService.js";
 import { enqueueBorrowerApprovedNotification, enqueueBorrowerNotification } from "./borrowerNotificationService.js";
 
-/**
- * Validasi ketersediaan barang dan bentrok jadwal peminjaman (#24).
- *
- * Model waktu:
- *   Peminjaman "tanggal D selama N hari" disimpan sebagai rentang
- *   [D 00:00 WIB, D+N 00:00 WIB). Batas akhir eksklusif, jadi peminjaman
- *   yang berakhir tanggal 27 tidak bentrok dengan yang mulai tanggal 27.
- *   Ini sama dengan perilaku tstzrange() di constraint no_overlap_approved_loans.
- *
- * Aturan bentrok:
- *   - Beririsan dengan pengajuan yang sudah DISETUJUI      -> ditolak (bentrok jadwal)
- *   - Beririsan dengan pengajuan PENDING milik sendiri      -> ditolak (duplikat)
- *   - Beririsan dengan pengajuan PENDING milik orang lain   -> boleh, tapi diberi
- *     peringatan; Kadep yang memutuskan di antrean persetujuan.
- */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -30,12 +15,10 @@ function httpError(status, message, extra = {}) {
   return err;
 }
 
-// "YYYY-MM-DD" hari ini dalam WIB
 export function todayWib(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(now);
 }
 
-// "YYYY-MM-DD" tanggal dalam WIB
 export function toDateStringWib(date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(date));
 }
@@ -74,12 +57,9 @@ function addDays(dateStr, days) {
 }
 
 function dayOfWeek(dateStr) {
-  return new Date(`${dateStr}T12:00:00Z`).getUTCDay(); // 0 = Minggu, 6 = Sabtu
+  return new Date(`${dateStr}T12:00:00Z`).getUTCDay();
 }
 
-/**
- * Tanggal antrean review: pengajuan Sabtu/Minggu masuk antrean Senin berikutnya.
- */
 export function reviewQueueDate(submittedDate) {
   const dow = dayOfWeek(submittedDate);
   if (dow === 6) return addDays(submittedDate, 2);
@@ -87,10 +67,6 @@ export function reviewQueueDate(submittedDate) {
   return submittedDate;
 }
 
-/**
- * Memeriksa format input dan mengubahnya menjadi rentang waktu.
- * Melempar error 400 dengan pesan yang bisa langsung ditampilkan ke pengguna.
- */
 export function parseLoanPeriod({ item_id, borrow_date, duration_days }, now = new Date()) {
   const itemId = Number(item_id);
   if (!["number", "string"].includes(typeof item_id) || !Number.isInteger(itemId) || itemId <= 0 || itemId > 2147483647) {
@@ -98,7 +74,6 @@ export function parseLoanPeriod({ item_id, borrow_date, duration_days }, now = n
   }
 
   const date = String(borrow_date || "").trim();
-  // Cek format sekaligus tanggal yang benar-benar ada (menolak misalnya 2026-02-30)
   const parsed = new Date(`${date}T00:00:00Z`);
   if (!DATE_RE.test(date) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
     throw httpError(400, "Tanggal pinjam tidak valid (format YYYY-MM-DD)");
@@ -131,11 +106,6 @@ const ITEM_UNAVAILABLE_MESSAGE = {
   unavailable: "Barang sedang tidak dapat dipinjam",
 };
 
-/**
- * Inti validasi. Mengembalikan hasil pemeriksaan tanpa mengubah data.
- * `client` bisa berupa pool atau client transaksi (supaya bisa dipakai di dalam
- * transaksi dengan baris barang yang sudah dikunci).
- */
 export async function evaluateAvailability(client, { itemId, start, end, borrowerId }) {
   const { rows: itemRows } = await client.query(
     `SELECT i.item_id, i.item_name, i.availability_status, i.is_active, c.category_name
@@ -173,7 +143,6 @@ export async function evaluateAvailability(client, { itemId, start, end, borrowe
     };
   }
 
-  // Pengajuan lain untuk barang yang sama dengan rentang waktu beririsan
   const { rows: overlaps } = await client.query(
     `SELECT request_id, borrower_id, request_status, planned_start_at, planned_end_at
        FROM loan_requests
@@ -184,7 +153,6 @@ export async function evaluateAvailability(client, { itemId, start, end, borrowe
     [itemId, start, end]
   );
 
-  // Identitas peminjam lain tidak dikirim ke klien, cukup jadwalnya
   const toPublic = (r) => ({
     status: r.request_status,
     start: r.planned_start_at,
@@ -213,7 +181,6 @@ export async function evaluateAvailability(client, { itemId, start, end, borrowe
     };
   }
 
-  // Pending milik orang lain: boleh diajukan, Kadep yang memutuskan
   result.pending_overlaps = overlaps.length;
   return result;
 }
@@ -221,11 +188,6 @@ export async function evaluateAvailability(client, { itemId, start, end, borrowe
 export const NO_ACTIVE_PERIOD_MESSAGE =
   "Peminjaman belum dibuka karena belum ada periode poin & reward yang aktif. Silakan tunggu Ketua Departemen membuat periode.";
 
-/**
- * Periode reward yang sedang berjalan hari ini (WIB): aktif, belum ditetapkan,
- * dan tanggal hari ini berada di antara started_at dan ended_at (inklusif).
- * Mengembalikan null bila tidak ada.
- */
 export async function getActiveRewardPeriod(client = db, now = new Date()) {
   const { rows } = await client.query(
     `SELECT period_id, period_name, started_at::text, ended_at::text
@@ -239,9 +201,6 @@ export async function getActiveRewardPeriod(client = db, now = new Date()) {
   return rows[0] || null;
 }
 
-/**
- * Cek ketersediaan untuk ditampilkan di form (tidak menyimpan apa pun).
- */
 export async function checkAvailability({ item_id, borrow_date, duration_days, borrowerId }) {
   const period = parseLoanPeriod({ item_id, borrow_date, duration_days });
   const evaluation = await evaluateAvailability(db, { ...period, borrowerId });
@@ -264,7 +223,6 @@ export async function createLoanRequest({ item_id, purpose, borrow_date, duratio
   };
 }
 
-/** Membuat satu keranjang beserta semua pengajuan barang dalam satu transaksi database. */
 export async function createLoanCart({ borrowerId, purpose, items }) {
   const text = typeof purpose === "string" ? purpose.trim() : "";
   if (!text) {
@@ -303,8 +261,6 @@ export async function createLoanCart({ borrowerId, purpose, items }) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    // Peminjaman hanya dibuka selama ada periode reward yang berjalan (dibuat oleh Kadep).
-    // FOR KEY SHARE agar periode tidak dihapus di tengah transaksi pengajuan.
     const { rows: [activePeriod] } = await client.query(
       `SELECT period_id FROM reward_periods
         WHERE is_active AND finalized_at IS NULL
@@ -316,7 +272,6 @@ export async function createLoanCart({ borrowerId, purpose, items }) {
       throw httpError(409, NO_ACTIVE_PERIOD_MESSAGE, { code: "NO_ACTIVE_PERIOD" });
     }
 
-    // Urutan penguncian seragam meskipun urutan barang di setiap keranjang berbeda.
     await client.query(
       "SELECT item_id FROM items WHERE item_id = ANY($1::int[]) ORDER BY item_id FOR UPDATE",
       [[...itemIds]]
@@ -369,7 +324,6 @@ export async function createLoanCart({ borrowerId, purpose, items }) {
     }
 
     await client.query("COMMIT");
-    // Satu email gabungan ke Kadep untuk seluruh barang dalam keranjang.
     enqueueNewLoanNotification(requests.map((request) => request.request_id));
 
     return {
@@ -386,25 +340,10 @@ export async function createLoanCart({ borrowerId, purpose, items }) {
   }
 }
 
-/**
- * Untuk modul persetujuan (Kadep): error dari constraint no_overlap_approved_loans
- * berarti ada pengajuan lain yang sudah disetujui pada jadwal yang beririsan.
- */
 export function isApprovedOverlapError(err) {
   return err?.code === "23P01" && err?.constraint === "no_overlap_approved_loans";
 }
 
-/**
- * Antrean pengajuan peminjaman untuk Ketua Departemen.
- *
- * Filter:
- *   - 'queue' / 'ready' (default): pending dengan review_queue_date <= hari ini (WIB)
- *   - 'scheduled': pending dengan review_queue_date > hari ini (WIB)
- *   - 'history': sudah diputuskan ('approved', 'rejected')
- *   - 'all': semua pengajuan
- *
- * Urutan antrean pending: terlama diajukan lebih dulu (submitted_at ASC).
- */
 export async function getApprovalQueue({ tab = "queue", actorUserId, now = new Date() } = {}) {
   const today = todayWib(now);
   const selectedTab = String(tab || "queue").toLowerCase();
@@ -424,7 +363,6 @@ export async function getApprovalQueue({ tab = "queue", actorUserId, now = new D
   } else if (selectedTab === "all") {
     statusCondition = "1=1";
   } else {
-    // Default queue (siap ditinjau hari ini)
     statusCondition = "r.request_status = 'pending'";
     params.push(today);
     dateCondition = `AND (r.review_queue_date IS NULL OR r.review_queue_date <= $${params.length}::date)`;
@@ -523,24 +461,6 @@ export async function getApprovalQueue({ tab = "queue", actorUserId, now = new D
   };
 }
 
-/**
- * Rekomendasi prioritas peminjam khusus Ketua Departemen (Kadep).
- *
- * Aturan bisnis:
- * 1. Rekomendasi bersifat NON-BINDING (keputusan akhir tetap di tangan Kadep).
- * 2. Dikelompokkan berdasarkan kombinasi kesamaan barang (item_id) dan tanggal peminjaman (planned_start_at dalam zona waktu WIB).
- * 3. Di dalam setiap kelompok (barang + tanggal yang sama), diurutkan dari total poin kedisiplinan peminjam tertinggi ke terendah.
- * 4. Tie breaker HANYA berlaku bila total poin sama pada barang dan tanggal yang sama:
- *    - Peminjam yang mengajukan lebih dulu (submitted_at ASC, lalu request_id ASC) mendapatkan peringkat lebih tinggi.
- * 5. Menyajikan:
- *    - nama peminjam
- *    - tanggal peminjaman
- *    - total poin peminjam
- *    - peringkat dalam kelompok barang & tanggal tersebut
- *    - perbandingan poin antar peminjam pada barang & tanggal yang sama
- *    - keperluan peminjaman
- *    - status rekomendasi: 'Direkomendasikan' | 'Perlu tinjauan Kadep'
- */
 export async function getPriorityRecommendations({ search = "", date = "", itemId = "", now = new Date() } = {}) {
   const query = `
     SELECT
@@ -593,7 +513,6 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
   const { rows } = await db.query(query);
   const nowTime = now.getTime();
 
-  // Filter search jika ada
   let filteredRows = rows;
   const q = String(search || "").trim().toLowerCase();
   if (q) {
@@ -607,18 +526,15 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
     );
   }
 
-  // Filter tanggal tertentu jika ada
   if (date) {
     filteredRows = filteredRows.filter((r) => toDateStringWib(r.planned_start_at) === date);
   }
 
-  // Filter barang tertentu jika ada
   const parsedItemId = Number(itemId);
   if (Number.isInteger(parsedItemId) && parsedItemId > 0) {
     filteredRows = filteredRows.filter((r) => Number(r.item_id) === parsedItemId);
   }
 
-  // Kelompokkan berdasarkan kombinasi (item_id, tanggal peminjaman WIB)
   const itemDateGroupsMap = new Map();
 
   for (const row of filteredRows) {
@@ -645,15 +561,10 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
     const { groupKey, itemId: grpItemId, itemName, categoryName, loanDate, rows: items } = groupEntry;
     uniqueDates.add(loanDate);
 
-    // 1. Urutkan di dalam kelompok (barang + tanggal yang sama):
-    //    Total poin tertinggi ke terendah.
-    //    Tie breaker HANYA berlaku bila total poin sama pada barang & tanggal yang sama:
-    //    submitted_at ASC, request_id ASC
     items.sort((a, b) => {
       if (b.total_points !== a.total_points) {
         return b.total_points - a.total_points;
       }
-      // Poin sama -> Tie Breaker aktif: peminjam yang mengajukan lebih dulu
       const tA = new Date(a.submitted_at).getTime();
       const tB = new Date(b.submitted_at).getTime();
       if (tA !== tB) return tA - tB;
@@ -666,7 +577,6 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
     const sumPoints = items.reduce((acc, it) => acc + it.total_points, 0);
     const avgPoints = Math.round(sumPoints / totalBorrowers);
 
-    // Hitung frekuensi poin untuk mendeteksi apakah tie breaker terjadi pada barang & tanggal ini
     const pointFreq = {};
     for (const it of items) {
       pointFreq[it.total_points] = (pointFreq[it.total_points] || 0) + 1;
@@ -683,7 +593,6 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
       const hasApprovedConflict = it.approved_overlaps > 0;
       const hasPendingConflict = it.pending_overlaps > 0;
 
-      // 2. Perbandingan poin antar peminjam pada barang & tanggal yang sama
       let pointComparison = "";
       if (totalBorrowers === 1) {
         pointComparison = "Peminjam tunggal untuk barang dan tanggal ini";
@@ -705,7 +614,6 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
         }
       }
 
-      // Daftar perbandingan rekanan pada barang & tanggal yang sama
       const peersComparison = items.map((p, pIdx) => ({
         rank: pIdx + 1,
         borrower_name: p.borrower_name,
@@ -714,7 +622,6 @@ export async function getPriorityRecommendations({ search = "", date = "", itemI
         diff_from_current: p.total_points - it.total_points,
       }));
 
-      // 3. Status rekomendasi: 'Direkomendasikan' | 'Perlu tinjauan Kadep'
       let recommendationStatus = "Perlu tinjauan Kadep";
       let recommendationReason = "";
 
@@ -948,16 +855,6 @@ export async function getLateLoanReport({
   return { month: selectedMonth, items: rows };
 }
 
-/**
- * Menyetujui pengajuan peminjaman oleh Kadep.
- *
- * Aturan:
- *   - Hanya pengajuan berstatus 'pending' yang bisa disetujui (selain itu -> 409).
- *   - Pengajuan yang planned_end_at-nya sudah lewat tidak boleh disetujui (409, sarankan tolak).
- *   - Pengajuan yang planned_start_at-nya sudah lewat tapi belum berakhir masih boleh disetujui.
- *   - Persetujuan hanya mengunci reservasi; status fisik berubah saat serah-terima.
- *   - Jika terjadi bentrok dengan approved lain -> DB melempar 23P01 -> tangkap dan lempar 409.
- */
 export async function approveLoanRequest({ requestId, approverId, now = new Date() }) {
   const reqId = Number(requestId);
   if (!Number.isInteger(reqId) || reqId <= 0) {
@@ -969,13 +866,11 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
   try {
     await client.query("BEGIN");
 
-    // Kunci barang sebelum pengajuan agar persetujuan bersamaan untuk barang yang sama berurutan.
     await client.query(
       "SELECT item_id FROM items WHERE item_id = (SELECT item_id FROM loan_requests WHERE request_id = $1) FOR UPDATE",
       [reqId]
     );
 
-    // Kunci baris pengajuan peminjaman
     const { rows: loanRows } = await client.query(
       `SELECT r.request_id, r.cart_id, r.borrower_id, r.item_id, r.purpose,
               r.planned_start_at, r.planned_end_at, r.request_status,
@@ -1018,7 +913,6 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
       );
     }
 
-    // Ubah status pengajuan menjadi 'approved'
     await client.query(
       `UPDATE loan_requests
           SET request_status = 'approved'
@@ -1026,14 +920,12 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
       [reqId]
     );
 
-    // Simpan keputusan ke approval_decisions
     await client.query(
       `INSERT INTO approval_decisions (request_id, approver_id, decision, reason)
        VALUES ($1, $2, 'approved', NULL)`,
       [reqId, approverId]
     );
 
-    // Catat audit log
     await client.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, 'approve_loan_request', 'loan_request', $2, $3)`,
@@ -1051,7 +943,6 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
       ]
     );
 
-    // Otomatis tolak pengajuan pending lain pada barang yang sama yang jadwalnya beririsan
     const { rows: conflictingRows } = await client.query(
       `SELECT request_id, borrower_id, planned_start_at, planned_end_at
          FROM loan_requests
@@ -1105,9 +996,7 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
 
     await client.query("COMMIT");
 
-    // Jadwalkan notifikasi email "siap serah terima" ke Tendik secara asynchronous (background job)
     enqueueLoanApprovedNotification(reqId);
-    // Jadwalkan notifikasi email "pengajuan disetujui" ke peminjam
     enqueueBorrowerApprovedNotification(reqId);
     for (const rejectedId of autoRejectedIds) enqueueBorrowerNotification(rejectedId, "rejected");
 
@@ -1157,13 +1046,6 @@ export async function approveLoanRequest({ requestId, approverId, now = new Date
   }
 }
 
-/**
- * Menolak pengajuan peminjaman oleh Kadep.
- *
- * Aturan:
- *   - Menolak WAJIB menyertakan alasan (trim, tidak kosong, maks 500 karakter).
- *   - Hanya pengajuan berstatus 'pending' yang bisa ditolak (selain itu -> 409).
- */
 export async function rejectLoanRequest({ requestId, approverId, reason, now = new Date() }) {
   const reqId = Number(requestId);
   if (!Number.isInteger(reqId) || reqId <= 0) {
@@ -1183,7 +1065,6 @@ export async function rejectLoanRequest({ requestId, approverId, reason, now = n
   try {
     await client.query("BEGIN");
 
-    // Kunci baris pengajuan peminjaman
     const { rows: loanRows } = await client.query(
       `SELECT r.request_id, r.cart_id, r.borrower_id, r.item_id, r.purpose,
               r.planned_start_at, r.planned_end_at, r.request_status,
@@ -1207,7 +1088,6 @@ export async function rejectLoanRequest({ requestId, approverId, reason, now = n
       );
     }
 
-    // Ubah status pengajuan menjadi 'rejected'
     await client.query(
       `UPDATE loan_requests
           SET request_status = 'rejected'
@@ -1215,14 +1095,12 @@ export async function rejectLoanRequest({ requestId, approverId, reason, now = n
       [reqId]
     );
 
-    // Simpan keputusan ke approval_decisions
     await client.query(
       `INSERT INTO approval_decisions (request_id, approver_id, decision, reason)
        VALUES ($1, $2, 'rejected', $3)`,
       [reqId, approverId, text]
     );
 
-    // Catat audit log
     await client.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, 'reject_loan_request', 'loan_request', $2, $3)`,
@@ -1258,9 +1136,6 @@ export async function rejectLoanRequest({ requestId, approverId, reason, now = n
   }
 }
 
-/**
- * Helper router untuk memutuskan pengajuan (approved/rejected).
- */
 export async function decideLoanRequest({ requestId, approverId, decision, reason, now = new Date() }) {
   if (decision === "approved") {
     return approveLoanRequest({ requestId, approverId, now });
@@ -1271,9 +1146,6 @@ export async function decideLoanRequest({ requestId, approverId, decision, reaso
   throw httpError(400, "Keputusan tidak valid (harus 'approved' atau 'rejected')");
 }
 
-/**
- * Mengambil daftar pengajuan dan peminjaman milik peminjam yang sedang login.
- */
 export async function getMyLoanRequests(borrowerId, { tab = "all", search = "", cartId } = {}) {
   const selectedCartId = cartId === undefined ? null : Number(cartId);
   if (selectedCartId !== null && (!Number.isInteger(selectedCartId) || selectedCartId <= 0 || selectedCartId > 2147483647)) {
@@ -1329,7 +1201,6 @@ export async function getMyLoanRequests(borrowerId, { tab = "all", search = "", 
 
   const { rows } = await db.query(query, [borrowerId, selectedCartId]);
 
-  // Hitung status terpadu dan kategori filter
   const processed = rows.map((r) => {
     let currentStatus = r.request_status;
     let statusLabel = "Menunggu Persetujuan";
@@ -1369,7 +1240,6 @@ export async function getMyLoanRequests(borrowerId, { tab = "all", search = "", 
     };
   });
 
-  // Hitung counts per kategori
   const counts = {
     all: processed.length,
     pending: processed.filter((item) => item.status_category === "pending").length,
@@ -1380,13 +1250,11 @@ export async function getMyLoanRequests(borrowerId, { tab = "all", search = "", 
     cancelled: processed.filter((item) => item.status_category === "cancelled").length,
   };
 
-  // Filter tab jika bukan 'all'
   let filtered = processed;
   if (tab && tab !== "all") {
     filtered = filtered.filter((item) => item.status_category === tab);
   }
 
-  // Filter search
   if (search && search.trim()) {
     const q = search.trim().toLowerCase();
     filtered = filtered.filter(
@@ -1404,9 +1272,6 @@ export async function getMyLoanRequests(borrowerId, { tab = "all", search = "", 
   };
 }
 
-/**
- * Membatalkan pengajuan yang masih berstatus 'pending'.
- */
 export async function cancelLoanRequest({ requestId, borrowerId }) {
   const reqId = Number(requestId);
   if (!Number.isInteger(reqId) || reqId <= 0) {
@@ -1432,13 +1297,9 @@ export async function cancelLoanRequest({ requestId, borrowerId }) {
   throw httpError(400, "Hanya pengajuan berstatus menunggu persetujuan yang dapat dibatalkan");
 }
 
-/**
- * Mengambil daftar notifikasi untuk peminjam.
- */
 export async function getMyNotifications(borrowerId) {
   const notifications = [];
 
-  // 1. Notifikasi dari log pengingat (notification_logs)
   const logQuery = `
     SELECT 
       nl.notification_id,
@@ -1480,7 +1341,6 @@ export async function getMyNotifications(borrowerId) {
     }
   }
 
-  // 2. Notifikasi keputusan persetujuan/penolakan
   const decisionQuery = `
     SELECT 
       ad.decision_id,
@@ -1523,7 +1383,6 @@ export async function getMyNotifications(borrowerId) {
     }
   }
 
-  // 3. Notifikasi serah terima barang
   const handoverQuery = `
     SELECT 
       lt.loan_id,
@@ -1552,7 +1411,6 @@ export async function getMyNotifications(borrowerId) {
     });
   }
 
-  // 4. Notifikasi pengembalian
   const returnQuery = `
     SELECT 
       ri.inspection_id,
@@ -1584,7 +1442,6 @@ export async function getMyNotifications(borrowerId) {
     });
   }
 
-  // Urutkan semua notifikasi dari yang terbaru
   notifications.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   return notifications;

@@ -1,5 +1,3 @@
--- Kategori dan inventaris barang
-
 CREATE TABLE item_categories (
   category_id    SERIAL PRIMARY KEY,
   category_name  VARCHAR(100) NOT NULL UNIQUE,
@@ -11,7 +9,6 @@ CREATE TABLE items (
   item_id             SERIAL PRIMARY KEY,
   category_id         INTEGER NOT NULL REFERENCES item_categories(category_id),
   item_name           VARCHAR(150) NOT NULL,
-  -- "condition" adalah kata cadangan di SQL, jadi dinamai item_condition
   item_condition      VARCHAR(50) NOT NULL DEFAULT 'good'
     CHECK (item_condition IN ('good', 'minor_damage', 'major_damage')),
   availability_status VARCHAR(30) NOT NULL DEFAULT 'available'

@@ -3,15 +3,6 @@ import db from "../config/db.js";
 import { JWT_SECRET } from "../config/jwt.js";
 import { IS_FROZEN_SQL, frozenMessage } from "../services/accountFreeze.js";
 
-/**
- * Memastikan request membawa token JWT yang valid
- * (header: Authorization: Bearer <token>).
- *
- * Kalau valid, mengisi req.user = { user_id, role, full_name, email, ... }.
- * Data user diambil ulang dari database setiap request, jadi akun yang
- * dinonaktifkan, ditolak, atau diganti role-nya (#20) langsung berlaku tanpa
- * menunggu token kedaluwarsa.
- */
 export async function authenticate(req, res, next) {
   const header = req.get("Authorization") || "";
   const [scheme, token] = header.split(" ");
@@ -34,7 +25,6 @@ export async function authenticate(req, res, next) {
     });
   }
 
-  // Token bertujuan khusus (mis. pengisian profil pendaftaran) bukan token login
   if (payload?.purpose) {
     return res.status(401).json({ success: false, message: "Token tidak valid" });
   }
@@ -57,7 +47,6 @@ export async function authenticate(req, res, next) {
     });
   }
 
-  // Token yang dibuat sebelum kata sandi direset tidak berlaku lagi
   if (
     user.password_changed_at
     && Number.isFinite(payload.iat)
@@ -79,7 +68,6 @@ export async function authenticate(req, res, next) {
     });
   }
 
-  // Freeze sementara (#48): token lama ikut tidak berlaku selama masa pembekuan
   if (user.is_frozen) {
     return res.status(403).json({
       success: false,

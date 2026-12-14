@@ -6,7 +6,6 @@ export function useAuth() {
   return useContext(AuthContext)
 }
 
-// Nama role harus sama dengan server/src/constants/roles.js
 export const ROLES = {
   PEMINJAM: 'Peminjam',
   TENDIK: 'Tendik',

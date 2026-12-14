@@ -2,20 +2,9 @@ import { ROLES } from "../constants/roles.js";
 
 const VALID_ROLES = new Set(Object.values(ROLES));
 
-/**
- * Membatasi route hanya untuk role tertentu.
- *
- * Harus dipasang SETELAH middleware authenticate (#18), yang mengisi
- * req.user = { user_id, role } dari token JWT.
- *
- * Contoh:
- *   router.post("/items", authenticate, authorize(...ACCESS.kelolaBarang), handler);
- *   router.get("/reports", authenticate, authorize(ROLES.TENDIK, ROLES.KADEP), handler);
- */
 export function authorize(...allowedRoles) {
   const allowed = allowedRoles.flat();
 
-  // Tangkap salah ketik nama role saat server start, bukan saat request.
   if (allowed.length === 0) {
     throw new Error("authorize() butuh minimal satu role");
   }

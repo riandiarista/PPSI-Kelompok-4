@@ -16,10 +16,6 @@ const ROW_STATUS = {
   error: { label: 'Error', className: 'bg-red-50 text-red-700 border-red-200' },
 }
 
-/**
- * Dialog impor data inventaris dari Excel:
- * 1) pilih file + kategori default  2) periksa (pratinjau)  3) simpan.
- */
 export default function ImporInventarisModal({ categories = [], onClose, onImported }) {
   const [file, setFile] = useState(null)
   const [defaultCategoryId, setDefaultCategoryId] = useState('')
@@ -93,7 +89,6 @@ export default function ImporInventarisModal({ categories = [], onClose, onImpor
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
       <div className="bg-white rounded-[16px] p-6 w-full max-w-[860px] max-h-[92vh] shadow-xl flex flex-col gap-4">
-        {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border-subtle/40">
           <div>
             <h3 className="text-[18px] font-bold text-dark">Impor Data Inventaris dari Excel</h3>
@@ -113,7 +108,6 @@ export default function ImporInventarisModal({ categories = [], onClose, onImpor
           </div>
         )}
 
-        {/* Langkah 1: Pengaturan file */}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2 flex flex-col gap-1.5">
             <label className="text-[13px] font-semibold text-dark">
@@ -181,7 +175,6 @@ export default function ImporInventarisModal({ categories = [], onClose, onImpor
           </label>
         </div>
 
-        {/* Langkah 2: Pratinjau */}
         {preview && (
           <div className="flex min-h-0 flex-1 flex-col gap-3">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -265,7 +258,6 @@ export default function ImporInventarisModal({ categories = [], onClose, onImpor
           </div>
         )}
 
-        {/* Aksi */}
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           {preview && summary.errors > 0 && (
             <span className="mr-auto text-[12px] text-red-700">

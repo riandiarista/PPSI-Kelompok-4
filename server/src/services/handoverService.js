@@ -1,19 +1,7 @@
-/**
- * handoverService.js — UC-13: Pencatatan Serah Terima Peminjaman (KF-13, KF-17, KF-25)
- *
- * Tanggung jawab:
- *  - Memvalidasi pengajuan berstatus 'approved' sebelum serah terima dilakukan.
- *  - Mencatat baris baru ke tabel loan_transactions (handover_by, handover_at, due_at).
- *  - Mengubah availability_status item menjadi 'borrowed'.
- *  - Mengubah request_status pengajuan menjadi 'completed' (proses dimulai).
- *  - Mencatat audit log KF-25.
- */
-
 import db from "../config/db.js";
 import { WIB_OFFSET, dueAtFromPlannedEnd } from "../constants/loanRules.js";
 import { enqueueBorrowerNotification } from "./borrowerNotificationService.js";
 
-// Serah terima paling cepat H-1 (00:00 WIB sehari sebelum tanggal mulai)
 const EARLY_HANDOVER_MS = 24 * 60 * 60 * 1000;
 
 function formatTanggalWib(date) {
@@ -24,16 +12,10 @@ function formatTanggalWib(date) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Lama pinjam (hari) sesuai pengajuan. */
 function durationDays(plannedStartAt, plannedEndAt) {
   return Math.max(1, Math.ceil((new Date(plannedEndAt) - new Date(plannedStartAt)) / DAY_MS));
 }
 
-/**
- * Jatuh tempo untuk serah terima yang terlambat (jadwal sudah lewat):
- * durasi asli dihitung mulai hari serah terima (WIB). Hari serah terima = hari ke-1.
- * Kalau hasilnya sudah lewat (mis. pinjam 1 hari, diserahkan setelah 16.00), mundur 1 hari.
- */
 export function lateHandoverDueAt(plannedStartAt, plannedEndAt, now = new Date()) {
   const todayWib = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(now);
   const todayStart = new Date(`${todayWib}T00:00:00${WIB_OFFSET}`);
@@ -50,15 +32,6 @@ function httpError(status, message, extra = {}) {
   return err;
 }
 
-/**
- * Mengambil daftar pengajuan berstatus 'approved' yang siap diserahterimakan.
- * Menampilkan semua pengajuan yang belum punya loan_transaction (belum
- * diserahterimakan). Serah terima boleh mulai H-1 dari tanggal mulai (lihat
- * can_handover / handover_block_reason).
- *
- * @param {object} opts
- * @param {object} [opts.now] - tanggal referensi (default: now)
- */
 export async function getApprovedPendingHandover({ now = new Date() } = {}) {
   const { rows } = await db.query(
     `SELECT
@@ -107,7 +80,6 @@ export async function getApprovedPendingHandover({ now = new Date() } = {}) {
   const nowMs = now.getTime();
   return rows.map((r) => {
     const startMs = new Date(r.planned_start_at).getTime();
-    // Serah terima hanya bisa sampai batas pengembalian (Hari H 16:00 WIB)
     const dueAt   = dueAtFromPlannedEnd(r.planned_end_at);
     const endMs   = dueAt.getTime();
     const earliestMs = startMs - EARLY_HANDOVER_MS;
@@ -139,15 +111,6 @@ export async function getApprovedPendingHandover({ now = new Date() } = {}) {
   });
 }
 
-/**
- * Mencatat serah terima barang (UC-13).
- *
- * @param {object} opts
- * @param {number} opts.requestId   - ID pengajuan peminjaman (request_id)
- * @param {number} opts.tendikId    - user_id Tendik yang melakukan serah terima
- * @param {string} [opts.handoverNote] - catatan opsional (tidak disimpan ke DB, hanya audit)
- * @param {object} [opts.now]       - timestamp referensi (default: now)
- */
 export async function recordHandover({ requestId, tendikId, handoverNote = "", lateHandover = false, now = new Date() }) {
   const reqId = Number(requestId);
   if (!Number.isInteger(reqId) || reqId <= 0) {
@@ -158,7 +121,6 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
   try {
     await client.query("BEGIN");
 
-    // Gunakan urutan penguncian yang sama dengan persetujuan.
     await client.query(
       "SELECT item_id FROM items WHERE item_id = (SELECT item_id FROM loan_requests WHERE request_id = $1) FOR UPDATE",
       [reqId]
@@ -188,7 +150,6 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
       throw httpError(404, "Pengajuan peminjaman tidak ditemukan");
     }
 
-    // Validasi: hanya 'approved' yang bisa diserahterimakan
     if (loan.request_status !== "approved") {
       throw httpError(
         409,
@@ -207,7 +168,6 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
       );
     }
 
-    // Validasi: cek belum ada loan_transaction (idempoten guard)
     const { rows: existingTx } = await client.query(
       `SELECT loan_id FROM loan_transactions WHERE request_id = $1`,
       [reqId]
@@ -229,7 +189,6 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
       throw httpError(409, "Barang masih memiliki transaksi peminjaman aktif yang belum dikembalikan");
     }
 
-    // Serah terima paling cepat H-1 dari tanggal mulai
     const startMs = new Date(loan.planned_start_at).getTime();
     const earliestMs = startMs - EARLY_HANDOVER_MS;
     if (now.getTime() < earliestMs) {
@@ -239,7 +198,6 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
       );
     }
 
-    // H-1: hanya boleh jika barang tidak dijadwalkan untuk peminjaman lain sebelum tanggal mulai
     if (now.getTime() < startMs) {
       const { rows: earlier } = await client.query(
         `SELECT request_id FROM loan_requests
@@ -259,15 +217,11 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
       }
     }
 
-    // due_at = hari terakhir peminjaman (Hari H) pukul 16:00 WIB.
-    // planned_end_at eksklusif (00:00 hari berikutnya), jadi tidak boleh disalin mentah.
     const originalDueAt = dueAtFromPlannedEnd(loan.planned_end_at);
     let dueAt = originalDueAt;
     const handoverAt = now;
     const isLate = originalDueAt.getTime() <= handoverAt.getTime();
 
-    // Jadwal sudah lewat: hanya boleh bila diminta eksplisit (late_handover),
-    // jatuh tempo baru = durasi asli dihitung dari hari serah terima.
     if (isLate) {
       if (!lateHandover) {
         throw httpError(
@@ -295,7 +249,6 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
       }
     }
 
-    // 1. Catat loan_transaction
     const { rows: txRows } = await client.query(
       `INSERT INTO loan_transactions
          (request_id, handover_by, handover_at, due_at, transaction_status)
@@ -305,19 +258,16 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
     );
     const transaction = txRows[0];
 
-    // 2. Ubah availability_status item menjadi 'borrowed'
     await client.query(
       `UPDATE items SET availability_status = 'borrowed' WHERE item_id = $1`,
       [loan.item_id]
     );
 
-    // 3. Ubah request_status menjadi 'completed' (proses peminjaman aktif)
     await client.query(
       `UPDATE loan_requests SET request_status = 'completed' WHERE request_id = $1`,
       [reqId]
     );
 
-    // 4. Catat audit log (KF-25)
     await client.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, 'handover_loan', 'loan_transaction', $2, $3)`,
@@ -362,16 +312,6 @@ export async function recordHandover({ requestId, tendikId, handoverNote = "", l
   }
 }
 
-/**
- * Membatalkan pengajuan disetujui yang tidak sempat diserahterimakan sampai
- * batas pengembalian (Hari H 16:00 WIB) terlewat.
- *
- * @param {object} opts
- * @param {number} opts.requestId - ID pengajuan
- * @param {number} opts.tendikId  - user_id Tendik yang membatalkan
- * @param {string} [opts.reason]  - keterangan opsional (disimpan di audit log)
- * @param {object} [opts.now]     - timestamp referensi (default: now)
- */
 export async function cancelExpiredHandover({ requestId, tendikId, reason = "", now = new Date() }) {
   const reqId = Number(requestId);
   if (!Number.isInteger(reqId) || reqId <= 0) {

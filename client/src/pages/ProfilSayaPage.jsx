@@ -4,7 +4,7 @@ import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
-const MAX_AVATAR_BYTES = 5 * 1024 * 1024 // 5 MB
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 
 function getInitials(name) {
   const words = String(name || '').trim().split(/\s+/).filter(Boolean)
@@ -21,7 +21,6 @@ export default function ProfilSayaPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
-  // Form Profil (Nama Lengkap, NIM, Jurusan & Foto Profil)
   const [fullName, setFullName] = useState('')
   const [nim, setNim] = useState('')
   const [jurusan, setJurusan] = useState('')
@@ -33,7 +32,6 @@ export default function ProfilSayaPage() {
   const [profileSuccess, setProfileSuccess] = useState('')
   const [profileError, setProfileError] = useState('')
 
-  // Form Ganti Kata Sandi
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -44,7 +42,6 @@ export default function ProfilSayaPage() {
   const [passwordSuccess, setPasswordSuccess] = useState('')
   const [passwordError, setPasswordError] = useState('')
 
-  // Ambil data profil aktual milik pengguna yang login
   useEffect(() => {
     let cancelled = false
     api('/profile')
@@ -74,7 +71,6 @@ export default function ProfilSayaPage() {
     }
   }, [updateUser])
 
-  // Bersihkan object URL preview saat berubah/unmount
   useEffect(() => {
     return () => {
       if (avatarPreview) URL.revokeObjectURL(avatarPreview)
@@ -262,7 +258,6 @@ export default function ProfilSayaPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header Halaman */}
       <div>
         <h1 className="text-[26px] font-extrabold tracking-[-0.01em] text-dark sm:text-[30px] sm:leading-[38px]">
           Profil Saya
@@ -279,7 +274,6 @@ export default function ProfilSayaPage() {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {/* Kolom Kiri: Ringkasan Profil */}
         <section className="rounded-[16px] border border-neutral-200/90 bg-white p-6 shadow-2xs lg:col-span-4">
           <div className="flex flex-col items-center text-center">
             <div className="relative mb-4">
@@ -342,9 +336,7 @@ export default function ProfilSayaPage() {
           </div>
         </section>
 
-        {/* Kolom Kanan: Form Informasi Profil & Ganti Kata Sandi */}
         <div className="flex flex-col gap-6 lg:col-span-8">
-          {/* Card 1: Informasi Profil */}
           <section className="rounded-[16px] border border-neutral-200/90 bg-white p-5 shadow-2xs sm:p-6">
             <div className="mb-4 border-b border-neutral-200/80 pb-3">
               <h2 className="text-[17px] font-bold text-dark">Informasi Profil</h2>
@@ -368,7 +360,6 @@ export default function ProfilSayaPage() {
             )}
 
             <form onSubmit={handleProfileSubmit} className="flex flex-col gap-4">
-              {/* Kontrol Foto Profil */}
               <div>
                 <label className="mb-1.5 block text-[13px] font-semibold text-dark">
                   Foto Profil
@@ -422,7 +413,6 @@ export default function ProfilSayaPage() {
                 </p>
               </div>
 
-              {/* Nama Lengkap (Editable) */}
               <div>
                 <label htmlFor="profile-fullname" className="mb-1.5 block text-[13px] font-semibold text-dark">
                   Nama Lengkap <span className="text-danger">*</span>
@@ -444,7 +434,6 @@ export default function ProfilSayaPage() {
                 />
               </div>
 
-              {/* NIM & Jurusan (Editable) */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="profile-nim" className="mb-1.5 block text-[13px] font-semibold text-dark">
@@ -485,7 +474,6 @@ export default function ProfilSayaPage() {
                 </div>
               </div>
 
-              {/* Email & Role (Read-only) */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="profile-email" className="mb-1.5 block text-[13px] font-semibold text-dark">
@@ -540,7 +528,6 @@ export default function ProfilSayaPage() {
             </form>
           </section>
 
-          {/* Card 2: Ganti Kata Sandi */}
           <section className="rounded-[16px] border border-neutral-200/90 bg-white p-5 shadow-2xs sm:p-6">
             <div className="mb-4 border-b border-neutral-200/80 pb-3">
               <h2 className="text-[17px] font-bold text-dark">Ganti Kata Sandi</h2>

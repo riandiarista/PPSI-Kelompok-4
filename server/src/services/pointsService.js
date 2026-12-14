@@ -1,20 +1,3 @@
-/**
- * pointsService.js — UC-03: Poin, Level, dan Riwayat Reward
- *                   (KF-19, KF-20, KF-21)
- *
- * Tanggung jawab:
- *  - Mengambil saldo poin dan level aktif pengguna dari user_gamifications.
- *  - Mengambil riwayat perubahan poin dari point_transactions (hanya milik sendiri, KNF-02).
- *  - Menghitung statistik ringkasan (total penambahan, pengurangan, dll).
- *  - Mengambil data reward_periods dan pemenang reward_awards.
- *
- * Level Kedisiplinan (sesuai konstanta di returnService.js / spesifikasi A3):
- *   gold     ≥ 300 poin
- *   silver   ≥ 150 poin
- *   bronze   ≥ 50  poin
- *   beginner ≥ 0   poin (default)
- */
-
 import db from "../config/db.js";
 import { DISCIPLINE_LEVELS } from "./returnService.js";
 import { LEVEL_DISPLAY } from "../constants/pointRules.js";
@@ -26,7 +9,6 @@ function httpError(status, message) {
   return err;
 }
 
-// Label tampilan level untuk frontend
 export const LEVEL_META = {
   teladan:    { label: "Teladan",        color: "#B7791F", badge: "🥇", min: 70, next: null },
   terpercaya: { label: "Terpercaya",     color: "#64748B", badge: "🥈", min: 50, next: 70   },
@@ -41,11 +23,6 @@ export const ALL_LEVELS_INFO = [
   { key: "beginner",   label: "Belum Pemula", min: 0,  badge: "🌱", color: "#4A5B56" },
 ];
 
-/**
- * Level aktif + batas bawah (min) dan batas level berikutnya (next).
- * @param {number} balance
- * @param {Array<{name:string,min:number}>} [levels] - ambang yang berlaku, urut tertinggi → terendah
- */
 export function getLevelMeta(balance, levels = DISCIPLINE_LEVELS) {
   const idx = levels.findIndex((lvl) => balance >= lvl.min);
   const i = idx === -1 ? levels.length - 1 : idx;
@@ -54,32 +31,19 @@ export function getLevelMeta(balance, levels = DISCIPLINE_LEVELS) {
   return { name: lvl.name, label, color, badge, min: lvl.min, next: i > 0 ? levels[i - 1].min : null };
 }
 
-/**
- * Menghitung progress (%) menuju level berikutnya.
- * Jika sudah gold (level tertinggi), progress = 100.
- */
 export function calculateProgress(balance, levelMeta) {
-  if (!levelMeta.next) return 100; // Level tertinggi
+  if (!levelMeta.next) return 100;
   const rangeStart = levelMeta.min;
   const rangeEnd   = levelMeta.next;
   const progress   = ((balance - rangeStart) / (rangeEnd - rangeStart)) * 100;
   return Math.min(100, Math.max(0, Math.round(progress)));
 }
 
-// ─── Endpoint: Ringkasan Poin & Level ──────────────────────────────────────
 
-/**
- * Mengambil saldo poin, level aktif, dan statistik ringkasan user yang login.
- * Peminjam hanya bisa mengakses milik sendiri (KNF-02 — validasi di service).
- *
- * @param {number} userId - user_id dari req.user (sudah divalidasi JWT)
- */
 export async function getMyPoints(userId) {
-  // Pastikan userId valid
   const id = Number(userId);
   if (!Number.isInteger(id) || id <= 0) throw httpError(400, "User ID tidak valid");
 
-  // Ambil saldo gamifikasi (upsert agar tidak error jika baris belum ada)
   const { rows: gamRows } = await db.query(
     `INSERT INTO user_gamifications (user_id, point_balance, discipline_level)
      VALUES ($1, 0, 'beginner')
@@ -90,7 +54,6 @@ export async function getMyPoints(userId) {
   const gam = gamRows[0];
   const balance = gam.point_balance;
 
-  // Statistik ringkasan dari point_transactions
   const { rows: statRows } = await db.query(
     `SELECT
        COUNT(*)::int                                                       AS total_transactions,
@@ -125,7 +88,6 @@ export async function getMyPoints(userId) {
     level_next:      levelMeta.next,
     level_progress:  progress,
     updated_at:      gam.updated_at,
-    // Aturan yang berlaku (dapat diubah Kadep)
     all_levels:      [...described.levels].reverse(),
     point_rules:     described.point_rules,
     stats: {
@@ -139,17 +101,7 @@ export async function getMyPoints(userId) {
   };
 }
 
-// ─── Endpoint: Riwayat Poin ─────────────────────────────────────────────────
 
-/**
- * Riwayat point_transactions milik user (paginasi).
- *
- * @param {object} opts
- * @param {number}  opts.userId  - harus sama dengan user yang login (KNF-02)
- * @param {number}  [opts.page]  - halaman (default 1)
- * @param {number}  [opts.limit] - baris per halaman (default 20, maks 100)
- * @param {string}  [opts.type]  - jenis transaksi poin atau string kosong untuk semua
- */
 export async function getMyPointHistory({ userId, page = 1, limit = 20, type = "" }) {
   const id      = Number(userId);
   const pageNum = Math.max(1, Math.floor(Number(page)));
@@ -225,11 +177,7 @@ export async function getMyPointHistory({ userId, page = 1, limit = 20, type = "
   };
 }
 
-// ─── Endpoint: Reward & Pemenang ────────────────────────────────────────────
 
-/**
- * Daftar semua reward_periods beserta pemenang & reward yang mereka terima.
- */
 export async function getRewardPeriods() {
   const { rows } = await db.query(
     `SELECT rp.period_id, rp.period_name, rp.started_at::text, rp.ended_at::text,
@@ -256,11 +204,6 @@ export async function getRewardPeriods() {
   return rows;
 }
 
-/**
- * Reward yang pernah diterima user tertentu (untuk panel "Penghargaan Saya").
- *
- * @param {number} userId - user_id dari user yang login
- */
 export async function getMyAwards(userId) {
   const id = Number(userId);
   const { rows } = await db.query(

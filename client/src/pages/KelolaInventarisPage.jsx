@@ -3,14 +3,12 @@ import Icon from '../components/Icon'
 import ImporInventarisModal from '../components/ImporInventarisModal'
 import { api, apiDownload } from '../lib/api'
 
-// Label & Badge Helper untuk Kondisi Fisik
 const CONDITION_MAP = {
   good: { label: 'Baik', badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   minor_damage: { label: 'Rusak Ringan', badgeClass: 'bg-amber-100 text-amber-800 border-amber-200' },
   major_damage: { label: 'Rusak Berat', badgeClass: 'bg-red-100 text-red-800 border-red-200' },
 }
 
-// Label & Badge Helper untuk Status Operasional / Ketersediaan
 const AVAILABILITY_MAP = {
   available: { label: 'Tersedia', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   borrowed: { label: 'Sedang Dipinjam', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -19,8 +17,7 @@ const AVAILABILITY_MAP = {
 }
 
 export default function KelolaInventarisPage() {
-  // State Utama
-  const [activeTab, setActiveTab] = useState('items') // 'items' | 'categories'
+  const [activeTab, setActiveTab] = useState('items')
   const [items, setItems] = useState([])
   const [categories, setCategories] = useState([])
   const [stats, setStats] = useState({
@@ -35,24 +32,20 @@ export default function KelolaInventarisPage() {
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' })
   const [refreshKey, setRefreshKey] = useState(0)
 
-  // State Filter & Pencarian Barang
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [conditionFilter, setConditionFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [activeFilter, setActiveFilter] = useState('all')
 
-  // State Modals Barang
   const [showAddItemModal, setShowAddItemModal] = useState(false)
   const [editItemModal, setEditItemModal] = useState({ open: false, item: null })
   const [toggleActiveModal, setToggleActiveModal] = useState({ open: false, item: null, loading: false })
 
-  // State Modals Kategori
   const [showAddCatModal, setShowAddCatModal] = useState(false)
   const [editCatModal, setEditCatModal] = useState({ open: false, category: null })
   const [deleteCatModal, setDeleteCatModal] = useState({ open: false, category: null, loading: false })
 
-  // State Form Input
   const [itemFormData, setItemFormData] = useState({
     item_name: '',
     category_id: '',
@@ -79,7 +72,6 @@ export default function KelolaInventarisPage() {
     setRefreshKey((k) => k + 1)
   }
 
-  // Fetch Kategori
   useEffect(() => {
     api('/inventory/categories')
       .then((res) => {
@@ -90,7 +82,6 @@ export default function KelolaInventarisPage() {
       })
   }, [refreshKey])
 
-  // Query filter daftar barang (dipakai juga untuk ekspor Excel)
   const buildItemQuery = () => {
     const query = new URLSearchParams()
     if (search.trim()) query.set('search', search.trim())
@@ -101,7 +92,6 @@ export default function KelolaInventarisPage() {
     return query.toString()
   }
 
-  // Ekspor & Impor Excel
   const [showImportModal, setShowImportModal] = useState(false)
   const [exporting, setExporting] = useState(false)
 
@@ -123,7 +113,6 @@ export default function KelolaInventarisPage() {
     triggerRefresh()
   }
 
-  // Fetch Daftar Barang
   useEffect(() => {
     let cancelled = false
 
@@ -145,13 +134,9 @@ export default function KelolaInventarisPage() {
     return () => {
       cancelled = true
     }
-    // buildItemQuery hanya membaca filter yang sudah tercantum di bawah
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, categoryFilter, conditionFilter, statusFilter, activeFilter, refreshKey])
 
-  // ==========================================
-  // HANDLERS: BARANG
-  // ==========================================
 
   const handleOpenAddItem = () => {
     setFormError('')
@@ -171,14 +156,12 @@ export default function KelolaInventarisPage() {
     const file = e.target.files?.[0]
     if (!file) return
 
-    // Validasi format file gambar
     const validExtensions = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg']
     if (!validExtensions.includes(file.type.toLowerCase())) {
       setFormError('Format file tidak didukung. Harap pilih gambar JPG, JPEG, PNG, atau WEBP.')
       return
     }
 
-    // Validasi ukuran file (5MB)
     const maxSize = 5 * 1024 * 1024
     if (file.size > maxSize) {
       setFormError('Ukuran file foto terlalu besar. Maksimal 5 MB.')
@@ -203,7 +186,6 @@ export default function KelolaInventarisPage() {
     try {
       let finalImageUrl = itemFormData.image_url
 
-      // Unggah foto jika ada file baru yang dipilih
       if (imageFile) {
         setUploadingImage(true)
         const uploadData = new FormData()
@@ -267,7 +249,6 @@ export default function KelolaInventarisPage() {
     try {
       let finalImageUrl = itemFormData.image_url
 
-      // Unggah foto jika ada file baru yang dipilih
       if (imageFile) {
         setUploadingImage(true)
         const uploadData = new FormData()
@@ -303,8 +284,6 @@ export default function KelolaInventarisPage() {
     if (!toggleActiveModal.item) return
     const { item } = toggleActiveModal
 
-    // Validasi Sisi Frontend (Defense in Depth):
-    // "Barang yang sedang berstatus 'Sedang dipinjam' dilarang keras untuk dinonaktifkan"
     if (item.is_active && item.availability_status === 'borrowed') {
       showToast(
         `Barang "${item.item_name}" sedang dipinjam! Selesaikan proses pengembalian terlebih dahulu sebelum menonaktifkan barang.`,
@@ -329,9 +308,6 @@ export default function KelolaInventarisPage() {
     }
   }
 
-  // ==========================================
-  // HANDLERS: KATEGORI
-  // ==========================================
 
   const handleCreateCategorySubmit = async (e) => {
     e.preventDefault()
@@ -390,7 +366,6 @@ export default function KelolaInventarisPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Toast Notification */}
       {toast.show && (
         <div
           role="status"
@@ -405,7 +380,6 @@ export default function KelolaInventarisPage() {
         </div>
       )}
 
-      {/* Header Halaman */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="min-w-0 flex-1">
           <h1 className="text-[24px] font-extrabold text-dark tracking-[-0.01em]">
@@ -465,7 +439,6 @@ export default function KelolaInventarisPage() {
         </div>
       </div>
 
-      {/* Navigasi Tab */}
       <div className="flex items-center gap-2 border-b border-border-subtle/50 pb-2">
         <button
           type="button"
@@ -508,12 +481,8 @@ export default function KelolaInventarisPage() {
         </button>
       </div>
 
-      {/* ========================================================= */}
-      {/* TAB 1: DATA BARANG INVENTARIS                             */}
-      {/* ========================================================= */}
       {activeTab === 'items' && (
         <div className="flex flex-col gap-5">
-          {/* Kartu Ringkasan Statistik */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             <div className="bg-white p-3.5 rounded-[12px] border border-border-subtle/60 shadow-2xs">
               <p className="text-[12px] font-medium text-muted">Total Inventaris</p>
@@ -537,9 +506,7 @@ export default function KelolaInventarisPage() {
             </div>
           </div>
 
-          {/* Bar Filter & Pencarian */}
           <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between bg-white p-3 sm:p-4 rounded-[12px] border border-border-subtle/50 shadow-2xs">
-            {/* Pencarian Nama */}
             <div className="relative flex-1 min-w-[220px]">
               <span className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-muted">
                 <Icon name="search" size={16} />
@@ -553,9 +520,7 @@ export default function KelolaInventarisPage() {
               />
             </div>
 
-            {/* Filter Dropdown */}
             <div className="flex flex-wrap items-center gap-2">
-              {/* Filter Kategori */}
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
@@ -569,7 +534,6 @@ export default function KelolaInventarisPage() {
                 ))}
               </select>
 
-              {/* Filter Kondisi Fisik */}
               <select
                 value={conditionFilter}
                 onChange={(e) => setConditionFilter(e.target.value)}
@@ -581,7 +545,6 @@ export default function KelolaInventarisPage() {
                 <option value="major_damage">Rusak Berat</option>
               </select>
 
-              {/* Filter Status Operasional */}
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -594,7 +557,6 @@ export default function KelolaInventarisPage() {
                 <option value="unavailable">Tidak Tersedia</option>
               </select>
 
-              {/* Filter Keaktifan */}
               <select
                 value={activeFilter}
                 onChange={(e) => setActiveFilter(e.target.value)}
@@ -623,7 +585,6 @@ export default function KelolaInventarisPage() {
             </div>
           </div>
 
-          {/* Tabel Barang */}
           <div className="bg-white rounded-[12px] border border-border-subtle/50 shadow-2xs overflow-hidden">
             {error && (
               <div className="p-4 bg-red-50 text-danger text-[14px] border-b border-red-100 flex items-center gap-2">
@@ -680,7 +641,6 @@ export default function KelolaInventarisPage() {
                             !item.is_active ? 'bg-neutral-50/40 opacity-75' : ''
                           }`}
                         >
-                          {/* Nama Barang & Foto */}
                           <td className="py-3.5 px-4 min-w-[260px]">
                             <div className="flex items-center gap-3">
                               {item.image_url ? (
@@ -705,7 +665,6 @@ export default function KelolaInventarisPage() {
                             </div>
                           </td>
 
-                          {/* Kategori */}
                           <td className="py-3.5 px-4 font-medium text-dark text-[13px] whitespace-nowrap">
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-surface text-navy font-semibold text-[12px] border border-border-subtle/40">
                               <Icon name="tag" size={12} />
@@ -713,7 +672,6 @@ export default function KelolaInventarisPage() {
                             </span>
                           </td>
 
-                          {/* Kondisi Fisik */}
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-full text-[12px] font-bold border ${conditionMeta.badgeClass}`}
@@ -722,7 +680,6 @@ export default function KelolaInventarisPage() {
                             </span>
                           </td>
 
-                          {/* Status Operasional */}
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-full text-[12px] font-bold border ${statusMeta.badgeClass}`}
@@ -731,7 +688,6 @@ export default function KelolaInventarisPage() {
                             </span>
                           </td>
 
-                          {/* Keaktifan Katalog */}
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             {item.is_active ? (
                               <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold text-[13px]">
@@ -746,10 +702,8 @@ export default function KelolaInventarisPage() {
                             )}
                           </td>
 
-                          {/* Aksi */}
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
-                              {/* Edit Button */}
                               <button
                                 type="button"
                                 disabled={isBorrowed}
@@ -769,7 +723,6 @@ export default function KelolaInventarisPage() {
                                 <span>Edit</span>
                               </button>
 
-                              {/* Toggle Status Aktif Button */}
                               <button
                                 type="button"
                                 onClick={() => setToggleActiveModal({ open: true, item, loading: false })}
@@ -803,9 +756,6 @@ export default function KelolaInventarisPage() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* TAB 2: KATEGORI BARANG                                    */}
-      {/* ========================================================= */}
       {activeTab === 'categories' && (
         <div className="flex flex-col gap-4">
           <div className="bg-white rounded-[12px] border border-border-subtle/50 shadow-2xs overflow-hidden">
@@ -904,7 +854,6 @@ export default function KelolaInventarisPage() {
         </div>
       )}
 
-      {/* MODAL: IMPOR EXCEL */}
       {showImportModal && (
         <ImporInventarisModal
           categories={categories}
@@ -913,9 +862,6 @@ export default function KelolaInventarisPage() {
         />
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL: TAMBAH BARANG                                      */}
-      {/* ========================================================= */}
       {showAddItemModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 max-w-[500px] w-full shadow-xl flex flex-col gap-4">
@@ -1006,7 +952,6 @@ export default function KelolaInventarisPage() {
                 </div>
               </div>
 
-              {/* Upload Foto Barang */}
               <div>
                 <label className="text-[13px] font-semibold text-dark block mb-1">
                   Foto Barang <span className="text-muted text-[12px] font-normal">(Opsional)</span>
@@ -1079,9 +1024,6 @@ export default function KelolaInventarisPage() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL: EDIT BARANG                                        */}
-      {/* ========================================================= */}
       {editItemModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 max-w-[500px] w-full shadow-xl flex flex-col gap-4">
@@ -1169,7 +1111,6 @@ export default function KelolaInventarisPage() {
                 </div>
               </div>
 
-              {/* Upload / Ganti Foto Barang */}
               <div>
                 <label className="text-[13px] font-semibold text-dark block mb-1">
                   Foto Barang <span className="text-muted text-[12px] font-normal">(Opsional)</span>
@@ -1251,9 +1192,6 @@ export default function KelolaInventarisPage() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL: KONFIRMASI STATUS NONAKTIF / AKTIF BARANG          */}
-      {/* ========================================================= */}
       {toggleActiveModal.open && toggleActiveModal.item && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 max-w-[440px] w-full shadow-xl flex flex-col gap-4">
@@ -1342,9 +1280,6 @@ export default function KelolaInventarisPage() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL: TAMBAH KATEGORI                                    */}
-      {/* ========================================================= */}
       {showAddCatModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 max-w-[420px] w-full shadow-xl flex flex-col gap-4">
@@ -1401,9 +1336,6 @@ export default function KelolaInventarisPage() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL: EDIT KATEGORI                                      */}
-      {/* ========================================================= */}
       {editCatModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 max-w-[420px] w-full shadow-xl flex flex-col gap-4">
@@ -1459,9 +1391,6 @@ export default function KelolaInventarisPage() {
         </div>
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL: HAPUS KATEGORI                                     */}
-      {/* ========================================================= */}
       {deleteCatModal.open && deleteCatModal.category && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 max-w-[420px] w-full shadow-xl flex flex-col gap-4">

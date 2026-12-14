@@ -1,7 +1,3 @@
--- Migration 018: Lupa kata sandi (reset mandiri lewat email)
--- Token reset disimpan dalam bentuk hash SHA-256, sekali pakai, dan berbatas waktu.
--- password_changed_at dipakai untuk memutus sesi (JWT) yang dibuat sebelum kata sandi diganti.
-
 ALTER TABLE users
   ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;
 

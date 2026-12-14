@@ -155,19 +155,17 @@ function formatDate(value) {
 
 export default function HistoryReportPage({ isKadep = false }) {
   const [activeTab, setActiveTab] = useState('loans')
-  const [groupBy, setGroupBy] = useState('item') // 'item' | 'borrower'
+  const [groupBy, setGroupBy] = useState('item')
   const periodOptions = useMemo(() => createRecentPeriods(), [])
   const [reportPeriod, setReportPeriod] = useState(currentWibMonth)
 
-  // Search & Filter
   const [search, setSearch] = useState('')
-  const [loanPunctualityFilter, setLoanPunctualityFilter] = useState('all') // 'all' | 'on_time' | 'late'
-  const [loanConditionFilter, setLoanConditionFilter] = useState('all') // 'all' | 'good' | 'damaged'
+  const [loanPunctualityFilter, setLoanPunctualityFilter] = useState('all')
+  const [loanConditionFilter, setLoanConditionFilter] = useState('all')
   const [inventoryStatusFilter, setInventoryStatusFilter] = useState('all')
   const [exportingInventory, setExportingInventory] = useState(false)
   const [exportError, setExportError] = useState('')
 
-  // Ekspor riwayat peminjaman (.xlsx) sesuai pencarian, filter, dan pengelompokan yang aktif
   const [exportingLoans, setExportingLoans] = useState(false)
   const handleExportLoans = async () => {
     setExportingLoans(true)
@@ -187,7 +185,6 @@ export default function HistoryReportPage({ isKadep = false }) {
     }
   }
 
-  // Ekspor laporan inventaris (.xlsx) sesuai filter status & pencarian yang aktif
   const handleExportInventory = async () => {
     setExportingInventory(true)
     setExportError('')
@@ -203,7 +200,6 @@ export default function HistoryReportPage({ isKadep = false }) {
     }
   }
 
-  // Data states
   const [loans, setLoans] = useState([])
   const [lateLoans, setLateLoans] = useState([])
   const [inventory, setInventory] = useState([])
@@ -224,7 +220,6 @@ export default function HistoryReportPage({ isKadep = false }) {
     ? [TABS[0], { id: 'late', label: 'Rekap keterlambatan' }, ...TABS.slice(1)]
     : TABS
 
-  // Fetch data sesuai tab yang aktif
   useEffect(() => {
     let cancelled = false
     const fetchData = async () => {
@@ -284,14 +279,11 @@ export default function HistoryReportPage({ isKadep = false }) {
     return () => { cancelled = true }
   }, [activeTab, search, activityPage, refreshKey, reportPeriod])
 
-  // Filter Riwayat Peminjaman di sisi client
   const filteredLoans = useMemo(() => {
     return loans.filter((loan) => {
-      // Filter ketepatan waktu
       if (loanPunctualityFilter === 'on_time' && loan.late_days > 0) return false
       if (loanPunctualityFilter === 'late' && loan.late_days === 0) return false
 
-      // Filter kondisi barang
       if (loanConditionFilter === 'good' && loan.return_condition !== 'good') return false
       if (loanConditionFilter === 'damaged' && loan.return_condition === 'good') return false
 
@@ -299,7 +291,6 @@ export default function HistoryReportPage({ isKadep = false }) {
     })
   }, [loans, loanPunctualityFilter, loanConditionFilter])
 
-  // Pengelompokan riwayat berdasarkan Barang atau Peminjam
   const displayLoans = useMemo(() => {
     const list = [...filteredLoans]
     if (groupBy === 'item') {
@@ -308,7 +299,6 @@ export default function HistoryReportPage({ isKadep = false }) {
     return list.sort((a, b) => a.borrower_name.localeCompare(b.borrower_name, 'id') || new Date(b.returned_at) - new Date(a.returned_at))
   }, [filteredLoans, groupBy])
 
-  // Filter Laporan Inventaris
   const filteredInventory = useMemo(() => {
     return inventory.filter((item) => {
       if (inventoryStatusFilter === 'all') return true
@@ -332,7 +322,6 @@ export default function HistoryReportPage({ isKadep = false }) {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header Halaman Sesuai Desain UI */}
       <div>
         <h1 className="text-[26px] font-extrabold tracking-[-0.01em] text-[#14231F] sm:text-[30px] sm:leading-[38px]">
           Riwayat &amp; laporan
@@ -342,7 +331,6 @@ export default function HistoryReportPage({ isKadep = false }) {
         </p>
       </div>
 
-      {/* Navigasi Tiga Tab Berbentuk Pills */}
       <div className="flex flex-wrap items-center gap-2.5">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id
@@ -363,12 +351,9 @@ export default function HistoryReportPage({ isKadep = false }) {
         })}
       </div>
 
-      {/* Kontrol & Filter Tab: Riwayat Peminjaman */}
       {activeTab === 'loans' && (
         <div className="flex flex-col gap-4">
-          {/* Baris Kelompokkan Menurut & Pencarian */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            {/* Kelompokkan menurut: Barang | Peminjam */}
             <div className="flex items-center gap-2 text-[13px]">
               <span className="font-medium text-[#14231F]">Kelompokkan menurut</span>
               <button
@@ -395,7 +380,6 @@ export default function HistoryReportPage({ isKadep = false }) {
               </button>
             </div>
 
-            {/* Input Pencarian & Ekspor */}
             <div className="flex w-full items-center gap-2 sm:w-auto">
               <div className="relative w-full sm:w-[280px]">
                 <input
@@ -434,7 +418,6 @@ export default function HistoryReportPage({ isKadep = false }) {
             </div>
           )}
 
-          {/* Filter Cepat: Ketepatan & Kondisi */}
           <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
             <span className="text-[#4A5B56]">Filter status:</span>
             <button
@@ -509,23 +492,18 @@ export default function HistoryReportPage({ isKadep = false }) {
         </div>
       )}
 
-      {/* Notifikasi Error */}
       {error && (
         <div className="rounded-[10px] border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
           {error}
         </div>
       )}
 
-      {/* Indikator Memuat Data */}
       {loading ? (
         <div className="flex items-center justify-center gap-2 rounded-[14px] border border-neutral-200 bg-white py-16 text-[13.5px] text-[#4A5B56] shadow-sm">
           <Icon name="refresh" size={16} className="animate-spin text-[#1E3F70]" />
           Memuat data dari database...
         </div>
       ) : !error && activeTab === 'loans' ? (
-        /* ========================================================================= */
-        /* TAB 1: DAFTAR KARTU RIWAYAT PEMINJAMAN (SESUAI GAMBAR UI)                 */
-        /* ========================================================================= */
         <section className="space-y-3">
           {displayLoans.length === 0 ? (
             <div className="rounded-[14px] border border-dashed border-neutral-300 bg-white px-6 py-16 text-center text-[13.5px] text-[#4A5B56]">
@@ -541,28 +519,22 @@ export default function HistoryReportPage({ isKadep = false }) {
                   key={loan.loan_id}
                   className="flex flex-col justify-between gap-3 rounded-[14px] border border-neutral-200/90 bg-white p-4 shadow-2xs transition hover:border-neutral-300 sm:flex-row sm:items-center sm:px-6 sm:py-5"
                 >
-                  {/* Bagian Kiri: Nama Barang / Peminjam, Subjudul, dan Rentang Waktu */}
                   <div>
-                    {/* Judul Utama Kartu */}
                     <h2 className="text-[15px] font-bold text-[#14231F]">
                       {groupBy === 'item' ? loan.item_name : loan.borrower_name}
                     </h2>
 
-                    {/* Subjudul: Peminjam atau Nama Barang */}
                     <p className="mt-0.5 text-[13px] font-semibold text-[#14231F]">
                       {groupBy === 'item' ? loan.borrower_name : loan.item_name}
                       {loan.cart_id && ` · Keranjang #${loan.cart_id}`}
                     </p>
 
-                    {/* Rentang Tanggal Pinjam dan Tanggal Kembali (Contoh: 1 – 8 Okt · kembali 8 Okt) */}
                     <p className="mt-0.5 text-[12px] text-[#4A5B56]">
                       {formatLoanRange(loan.handover_at, loan.due_at, loan.returned_at)}
                     </p>
                   </div>
 
-                  {/* Bagian Kanan: Badge Status Keterlambatan dan Kondisi Barang */}
                   <div className="flex shrink-0 items-center gap-2">
-                    {/* Badge Ketepatan Waktu */}
                     {isLate ? (
                       <span className="rounded-full border border-[#F8B4B4] bg-[#FDE8E8] px-3 py-1 text-[11px] font-semibold text-[#C81E1E]">
                         Terlambat {loan.late_days} hari
@@ -573,7 +545,6 @@ export default function HistoryReportPage({ isKadep = false }) {
                       </span>
                     )}
 
-                    {/* Badge Kondisi Pengembalian */}
                     {isDamaged ? (
                       <span className="rounded-full border border-[#FDE68A] bg-[#FEF3C7] px-3 py-1 text-[11px] font-semibold text-[#92400E]">
                         Kondisi rusak
@@ -590,11 +561,7 @@ export default function HistoryReportPage({ isKadep = false }) {
           )}
         </section>
       ) : !error && activeTab === 'inventory' ? (
-        /* ========================================================================= */
-        /* TAB 2: LAPORAN INVENTARIS DARI DATA AKTUAL DATABASE                       */
-        /* ========================================================================= */
         <section className="space-y-4">
-          {/* Ringkasan Kartu Statistik Sesuai Database */}
           <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
             <div className="rounded-[14px] border border-neutral-200/90 bg-white p-4 shadow-2xs">
               <p className="text-[12.5px] font-medium text-[#4A5B56]">Total barang</p>
@@ -614,7 +581,6 @@ export default function HistoryReportPage({ isKadep = false }) {
             </div>
           </div>
 
-          {/* Filter Status Inventaris & Pencarian */}
           <div className="flex flex-col gap-3 rounded-[12px] border border-neutral-200/80 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
               <span className="mr-1 text-[#4A5B56]">Status:</span>
@@ -668,7 +634,6 @@ export default function HistoryReportPage({ isKadep = false }) {
             </div>
           )}
 
-          {/* Daftar Barang Inventaris */}
           {filteredInventory.length === 0 ? (
             <div className="rounded-[14px] border border-dashed border-neutral-300 bg-white px-6 py-14 text-center text-[13.5px] text-[#4A5B56]">
               Tidak ada barang yang cocok dengan kriteria filter.
@@ -706,9 +671,6 @@ export default function HistoryReportPage({ isKadep = false }) {
           )}
         </section>
       ) : !error && activeTab === 'activity' ? (
-        /* ========================================================================= */
-        /* TAB 3: LOG AKTIVITAS TERHUBUNG DENGAN BACKEND /api/audit-logs             */
-        /* ========================================================================= */
         <section className="space-y-3">
           <div className="flex flex-col gap-3 rounded-[12px] border border-neutral-200/80 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
             <span className="text-[12.5px] font-medium text-[#4A5B56]">
@@ -765,7 +727,6 @@ export default function HistoryReportPage({ isKadep = false }) {
             ))
           )}
 
-          {/* Pagination Log Aktivitas */}
           {activityPagination.total_pages > 1 && (
             <div className="flex items-center justify-between rounded-[10px] border border-neutral-200 bg-white px-4 py-2.5 shadow-2xs">
               <span className="text-[12px] text-[#4A5B56]">
@@ -799,7 +760,6 @@ export default function HistoryReportPage({ isKadep = false }) {
           )}
         </section>
       ) : !error && activeTab === 'late' && isKadep ? (
-        /* Khusus Kadep: Rekap Keterlambatan */
         <section className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-1 text-[12px] font-medium text-[#4A5B56]">Periode:</span>

@@ -61,9 +61,6 @@ function isValidAvatarUrl(value) {
   }
 }
 
-/**
- * Ambil data profil akun yang sedang login (hanya milik userId tersebut).
- */
 export async function getMyProfile(userId) {
   const { rows } = await db.query(
     `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, r.role_name AS role,
@@ -84,10 +81,6 @@ export async function getMyProfile(userId) {
   return mapProfileRow(rows[0]);
 }
 
-/**
- * Perbarui nama lengkap, NIM, jurusan, dan/atau foto profil akun sendiri.
- * Email dan role bersifat read-only dan tidak dapat diubah.
- */
 export async function updateMyProfile({
   userId,
   full_name,
@@ -115,7 +108,6 @@ export async function updateMyProfile({
   }
   const current = currentRows[0];
 
-  // Tolak perubahan user_id, email, atau role secara eksplisit
   if (
     attemptedBody.user_id !== undefined &&
     Number(attemptedBody.user_id) !== current.user_id
@@ -200,7 +192,6 @@ export async function updateMyProfile({
   const updated = updatedRows[0];
   updated.role = current.role;
 
-  // Bersihkan file avatar lokal lama jika diganti atau dihapus
   if (current.avatar_url && current.avatar_url !== nextAvatarUrl) {
     removeLocalAvatarFile(current.avatar_url);
   }
@@ -222,9 +213,6 @@ export async function updateMyProfile({
   return mapProfileRow(updated);
 }
 
-/**
- * Ubah kata sandi akun sendiri dengan validasi kata sandi lama dan baru.
- */
 export async function changeMyPassword({
   userId,
   old_password,

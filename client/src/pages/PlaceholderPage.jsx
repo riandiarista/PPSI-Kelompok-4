@@ -1,4 +1,3 @@
-// Halaman sementara untuk menu yang belum dikerjakan.
 export default function PlaceholderPage({ title }) {
   return (
     <div className="flex flex-col gap-6">

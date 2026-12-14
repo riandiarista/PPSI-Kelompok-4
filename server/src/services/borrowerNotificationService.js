@@ -1,8 +1,3 @@
-/**
- * borrowerNotificationService.js — Background job & template email HTML responsif
- * untuk memberi tahu peminjam tentang perubahan status setiap barang.
- */
-
 import db from "../config/db.js";
 import { DEFAULT_POINT_RULES } from "../constants/pointRules.js";
 import { getTransporter, sendEmail } from "./emailService.js";
@@ -22,10 +17,6 @@ const activePromises = new Set();
 let isDraining = false;
 let autoNotifyInTest = false;
 
-/**
- * Mengatur apakah background job otomatis berjalan saat running di `node --test`.
- * Default false agar test suite lain tidak mengirim email SMTP sungguhan.
- */
 export function setAutoNotifyBorrowerInTest(enabled) {
   autoNotifyInTest = Boolean(enabled);
 }
@@ -34,9 +25,6 @@ function isRunningInTestContext() {
   return Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === "test";
 }
 
-/**
- * URL ke halaman "Status & notifikasi" peminjam dengan detail pengajuan terbuka.
- */
 export function buildBorrowerStatusUrl(requestId, clientBaseUrl = null) {
   const base = resolveClientBaseUrl(clientBaseUrl);
   return `${base}/peminjam/status?request_id=${encodeURIComponent(String(requestId))}`;
@@ -66,16 +54,6 @@ function formatLongDateWib(value) {
   }).format(new Date(value));
 }
 
-/**
- * Membangun konten email (subject, text, html) untuk peminjam.
- *
- * Urutan isi:
- *   1. Status persetujuan (disetujui oleh Kadep + waktu)
- *   2. Detail barang & keperluan
- *   3. Jadwal peminjaman, tanggal pengambilan, batas pengembalian
- *   4. Langkah selanjutnya (serah terima di Tendik)
- *   5. CTA "Lihat Status Peminjaman"
- */
 export function buildLoanApprovedBorrowerEmail({
   requestId,
   borrowerName,
@@ -97,7 +75,6 @@ export function buildLoanApprovedBorrowerEmail({
     Math.max(1, Math.round((new Date(plannedEndAt).getTime() - new Date(plannedStartAt).getTime()) / DAY_MS));
   const durationText = `${resolvedDuration} hari`;
   const pickupDateText = formatLongDateWib(plannedStartAt);
-  // planned_end_at eksklusif: hari terakhir peminjaman = end - 1ms
   const returnDateText = formatLongDateWib(new Date(new Date(plannedEndAt).getTime() - 1));
 
   const displayName = String(borrowerName || "").trim() || "Peminjam";
@@ -301,9 +278,6 @@ Email otomatis dari Enventory UNP. Mohon tidak membalas email ini.`;
   return { subject, text, html, statusUrl: resolvedUrl };
 }
 
-/**
- * Mengirim email "pengajuan disetujui" ke peminjam pemilik pengajuan.
- */
 export function sendLoanApprovedNotificationToBorrowerNow(options) {
   return sendBorrowerNotificationNow(options);
 }
@@ -561,10 +535,6 @@ function drainQueue() {
   activePromises.add(jobPromise);
 }
 
-/**
- * Menjadwalkan email "pengajuan disetujui" ke peminjam secara asynchronous
- * (background job non-blocking) setelah Kadep menyetujui pengajuan.
- */
 export function enqueueBorrowerApprovedNotification(requestId, options = {}) {
   return enqueueBorrowerNotification(requestId, "approved", options);
 }
@@ -592,9 +562,6 @@ export function enqueueBorrowerNotification(requestId, event, options = {}) {
   return { queued: true, requestId: reqId };
 }
 
-/**
- * Menunggu antrean background job notifikasi peminjam selesai (untuk pengujian).
- */
 export async function waitForBorrowerNotificationQueue() {
   await new Promise((resolve) => setImmediate(resolve));
   while (activePromises.size > 0 || pendingQueue.length > 0) {

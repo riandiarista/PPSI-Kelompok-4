@@ -2,7 +2,6 @@ import { useEffect, useState, useMemo, useCallback } from 'react'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
-// Format "2026-11-20T14:30:00Z" -> "20 Nov 2026, 14:30 WIB"
 function formatDateTime(isoStr) {
   if (!isoStr) return '-'
   try {
@@ -21,7 +20,6 @@ function formatDateTime(isoStr) {
   }
 }
 
-// Format tanggal "2026-11-20" -> "20 Nov 2026"
 function formatTanggal(dateStr) {
   if (!dateStr) return '-'
   try {
@@ -38,15 +36,13 @@ function formatTanggal(dateStr) {
 }
 
 export default function PoinRewardPage() {
-  // State data utama
   const [pointsData, setPointsData] = useState(null)
   const [history, setHistory] = useState([])
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, total_pages: 1 })
   const [rewardPeriods, setRewardPeriods] = useState([])
   const [myAwards, setMyAwards] = useState([])
 
-  // State antarmuka
-  const [activeTab, setActiveTab] = useState('history') // 'history' | 'rewards' | 'my-awards'
+  const [activeTab, setActiveTab] = useState('history')
   const [filterType, setFilterType] = useState('')
   const [loadingPoints, setLoadingPoints] = useState(true)
   const [loadingHistory, setLoadingHistory] = useState(false)
@@ -54,7 +50,6 @@ export default function PoinRewardPage() {
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
 
-  // Fetch ringkasan poin & level aktif pengguna
   const loadPointsSummary = useCallback(async () => {
     setLoadingPoints(true)
     try {
@@ -68,7 +63,6 @@ export default function PoinRewardPage() {
     }
   }, [])
 
-  // Fetch riwayat perubahan poin (paginasi)
   const loadHistory = useCallback(async (page = 1, type = '') => {
     setLoadingHistory(true)
     try {
@@ -84,7 +78,6 @@ export default function PoinRewardPage() {
     }
   }, [])
 
-  // Fetch daftar program reward & apresiasi
   const loadRewards = useCallback(async () => {
     setLoadingRewards(true)
     try {
@@ -101,7 +94,6 @@ export default function PoinRewardPage() {
     }
   }, [])
 
-  // Inisialisasi data
   useEffect(() => {
     loadPointsSummary()
   }, [loadPointsSummary, refreshKey])
@@ -120,7 +112,6 @@ export default function PoinRewardPage() {
     setRefreshKey((k) => k + 1)
   }
 
-  // Ambang batas level kedisiplinan sesuai Dokumen A3 §3.4.5
   const levelTiers = useMemo(() => {
     if (pointsData?.all_levels) return pointsData.all_levels
     return [
@@ -155,7 +146,6 @@ export default function PoinRewardPage() {
     ]
   }, [pointsData])
 
-  // Ringkasan aturan poin yang berlaku (diatur Kadep); cadangan = nilai bawaan
   const ruleSummary = useMemo(() => {
     const get = (key, fallback) => pointsData?.point_rules?.find((r) => r.key === key)?.points ?? fallback
     return [
@@ -168,7 +158,6 @@ export default function PoinRewardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header Halaman */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-[#14231F]">
@@ -194,9 +183,7 @@ export default function PoinRewardPage() {
         </div>
       ) : null}
 
-      {/* ─── KARTU UTAMA RINGKASAN SALDO & PROGRESS LEVEL ─── */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {/* Kartu 1 & 2: Saldo dan Progress Bar Level */}
         <div className="relative overflow-hidden rounded-[16px] border border-neutral-200/80 bg-white p-6 shadow-xs lg:col-span-2">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
@@ -211,7 +198,6 @@ export default function PoinRewardPage() {
               </div>
             </div>
 
-            {/* Badge Level Aktif */}
             <div className="inline-flex items-center gap-2 rounded-[12px] border border-[#1E3F70]/20 bg-[#F4F7FC] px-4 py-2.5">
               <span className="text-[24px]">
                 {pointsData?.level_badge || '🌱'}
@@ -227,7 +213,6 @@ export default function PoinRewardPage() {
             </div>
           </div>
 
-          {/* Progress Bar Menuju Level Berikutnya */}
           <div className="mt-6 border-t border-neutral-100 pt-5">
             <div className="flex items-center justify-between text-[12.5px]">
               <span className="font-medium text-[#14231F]">
@@ -250,7 +235,6 @@ export default function PoinRewardPage() {
               </span>
             </div>
 
-            {/* Bar */}
             <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-neutral-100">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-[#1E3F70] to-[#14532D] transition-all duration-500"
@@ -270,7 +254,6 @@ export default function PoinRewardPage() {
           </div>
         </div>
 
-        {/* Kartu 3: Ringkasan Aktivitas Poin */}
         <div className="flex flex-col justify-between rounded-[16px] border border-neutral-200/80 bg-white p-6 shadow-xs">
           <h2 className="text-[13.5px] font-semibold text-[#14231F]">
             Statistik Riwayat Poin
@@ -332,7 +315,6 @@ export default function PoinRewardPage() {
         </div>
       </div>
 
-      {/* ─── KOTAK INFORMASI LEVEL KEDISIPLINAN (A3 §3.4.5) ─── */}
       <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
         <div className="flex flex-col gap-1 border-b border-neutral-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -348,7 +330,6 @@ export default function PoinRewardPage() {
           </span>
         </div>
 
-        {/* 4 Kolom Tier Level */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {levelTiers.map((tier) => {
             const isActive = pointsData?.discipline_level === tier.level
@@ -383,7 +364,6 @@ export default function PoinRewardPage() {
           })}
         </div>
 
-        {/* Ringkasan Perhitungan Poin */}
         <div className="mt-4 rounded-[12px] bg-[#FAFBF9] border border-neutral-200/60 p-3.5 text-[12px] text-[#4A5B56] leading-relaxed">
           <strong className="text-[#14231F]">Aturan Perhitungan Poin:</strong>
           {ruleSummary.map((r) => (
@@ -400,9 +380,7 @@ export default function PoinRewardPage() {
         </div>
       </div>
 
-      {/* ─── PANEL TABS & TABEL RIWAYAT / REWARD ─── */}
       <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
-        {/* Navigasi Tab */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200/80 pb-4">
           <div className="flex gap-2">
             <button
@@ -468,7 +446,6 @@ export default function PoinRewardPage() {
             </button>
           </div>
 
-          {/* Filter Tipe Transaksi (Khusus tab history) */}
           {activeTab === 'history' && (
             <div className="flex items-center gap-2">
               <span className="text-[12.5px] text-[#71827D]">Filter Tipe:</span>
@@ -490,7 +467,6 @@ export default function PoinRewardPage() {
           )}
         </div>
 
-        {/* ─── TAB 1: RIWAYAT MUTASI POIN ─── */}
         {activeTab === 'history' && (
           <div>
             {loadingHistory ? (
@@ -529,12 +505,10 @@ export default function PoinRewardPage() {
                       const isPlus = tx.points_delta > 0
                       return (
                         <tr key={tx.point_transaction_id} className="transition-colors hover:bg-neutral-50/60">
-                          {/* Waktu */}
                           <td className="px-3.5 py-3.5 align-top whitespace-nowrap text-[#14231F]">
                             {formatDateTime(tx.created_at)}
                           </td>
 
-                          {/* Barang */}
                           <td className="px-3.5 py-3.5 align-top">
                             {tx.item_name ? (
                               <div>
@@ -550,7 +524,6 @@ export default function PoinRewardPage() {
                             )}
                           </td>
 
-                          {/* Jenis Aktivitas */}
                           <td className="px-3.5 py-3.5 align-top">
                             <span
                               className={`inline-flex items-center gap-1 rounded-[6px] border px-2 py-0.5 text-[11.5px] font-medium ${
@@ -569,14 +542,12 @@ export default function PoinRewardPage() {
                             </span>
                           </td>
 
-                          {/* Keterangan */}
                           <td className="px-3.5 py-3.5 align-top max-w-[320px]">
                             <p className="text-[#4A5B56] leading-relaxed">
                               {tx.reason || '-'}
                             </p>
                           </td>
 
-                          {/* Delta Poin */}
                           <td className="px-3.5 py-3.5 align-top text-right whitespace-nowrap">
                             <span
                               className={`inline-block font-extrabold text-[14px] ${
@@ -592,7 +563,6 @@ export default function PoinRewardPage() {
                   </tbody>
                 </table>
 
-                {/* Paginasi */}
                 {pagination.total_pages > 1 && (
                   <div className="mt-4 flex items-center justify-between border-t border-neutral-100 pt-3">
                     <span className="text-[12px] text-[#71827D]">
@@ -623,10 +593,8 @@ export default function PoinRewardPage() {
           </div>
         )}
 
-        {/* ─── TAB 2: PROGRAM REWARD & APRESIASI ─── */}
         {activeTab === 'rewards' && (
           <div className="space-y-4 pt-2">
-            {/* Banner Penjelasan Aturan Bisnis Reward A3 */}
             <div className="flex items-start gap-3 rounded-[12px] bg-[#EBF3FB] p-4 text-[13px] leading-relaxed text-[#1E3F70]">
               <Icon name="award" size={20} className="mt-0.5 shrink-0" />
               <div>
@@ -683,7 +651,6 @@ export default function PoinRewardPage() {
                       </div>
                     </div>
 
-                    {/* Daftar Pemenang Penghargaan dalam Periode Ini */}
                     <div className="mt-4">
                       <h4 className="text-[12.5px] font-semibold uppercase tracking-wider text-[#4A5B56]">
                         Penerima Penghargaan
@@ -731,7 +698,6 @@ export default function PoinRewardPage() {
           </div>
         )}
 
-        {/* ─── TAB 3: PENGHARGAAN SAYA ─── */}
         {activeTab === 'my-awards' && (
           <div className="pt-2">
             {loadingRewards ? (

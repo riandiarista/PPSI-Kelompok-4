@@ -58,35 +58,25 @@ test("Tingkat Kedisiplinan Peminjam (A3 §3.4.5 / KF-20)", async (t) => {
   });
 
   await t.test("Perhitungan progres (%) menuju level selanjutnya", () => {
-    // 0 / 30 -> 0%
     assert.equal(calculateProgress(0, getLevelMeta(0)), 0);
-    // 15 / 30 -> 50%
     assert.equal(calculateProgress(15, getLevelMeta(15)), 50);
-    // 30 di range 30-50 -> 0%
     assert.equal(calculateProgress(30, getLevelMeta(30)), 0);
-    // 40 di range 30-50 -> 50%
     assert.equal(calculateProgress(40, getLevelMeta(40)), 50);
-    // 60 di range 50-70 -> 50%
     assert.equal(calculateProgress(60, getLevelMeta(60)), 50);
-    // 70+ (Teladan / max level) -> 100%
     assert.equal(calculateProgress(70, getLevelMeta(70)), 100);
     assert.equal(calculateProgress(150, getLevelMeta(150)), 100);
   });
 
   await t.test("Perhitungan delta poin pengembalian (KF-19)", () => {
-    // Tepat waktu + baik -> +10
     const onTimeGood = calculatePointDelta({ lateDays: 0, returnCondition: "good" });
     assert.equal(onTimeGood.delta, 10);
 
-    // Tepat waktu + rusak ringan -> +2
     const onTimeMinor = calculatePointDelta({ lateDays: 0, returnCondition: "minor_damage" });
     assert.equal(onTimeMinor.delta, 2);
 
-    // Tepat waktu + rusak besar -> -5 + -20 = -25
     const onTimeMajor = calculatePointDelta({ lateDays: 0, returnCondition: "major_damage" });
     assert.equal(onTimeMajor.delta, -25);
 
-    // Terlambat 3 hari + baik -> -6
     const late3 = calculatePointDelta({ lateDays: 3, returnCondition: "good" });
     assert.equal(late3.delta, -6);
   });

@@ -1,16 +1,3 @@
-/**
- * rewardAdminService.js — Pengelolaan aturan poin & reward oleh Kadep (UC-03)
- *
- * Tanggung jawab:
- *  - Menampilkan aturan perhitungan poin & ambang level (pengubahan: pointSettingsService).
- *  - CRUD definisi reward (tabel rewards).
- *  - Membuat, mengubah, dan menghapus periode reward yang kosong.
- *  - Papan peringkat poin peminjam dalam rentang periode.
- *  - Menetapkan pemenang, menutup periode, dan mereset poin.
- *
- * Setiap perubahan dicatat ke audit_logs.
- */
-
 import db from "../config/db.js";
 import { ROLES } from "../constants/roles.js";
 import { getPointSettings, describeSettings } from "./pointSettingsService.js";
@@ -63,13 +50,11 @@ async function writeAudit(client, actorId, actionType, entityType, entityId, det
   );
 }
 
-// ─── Aturan poin ────────────────────────────────────────────────────────────
 
 export async function getPointRules() {
   return describeSettings(await getPointSettings());
 }
 
-// ─── Definisi reward ────────────────────────────────────────────────────────
 
 export async function listRewards() {
   const { rows } = await db.query(
@@ -158,7 +143,6 @@ export async function deleteReward(actorId, rewardId) {
   }
 }
 
-// ─── Periode reward ─────────────────────────────────────────────────────────
 
 const PERIOD_ACTIVITY = `
   SELECT 1
@@ -185,7 +169,6 @@ const PERIOD_DELETE_BLOCK_REASON = `CASE
 END`;
 
 async function lockPeriodActivity(client) {
-  // Urutan penulisan pengembalian adalah inspeksi, peminjaman, lalu transaksi poin.
   await client.query("LOCK TABLE return_inspections, loan_transactions, point_transactions IN SHARE MODE");
 }
 
@@ -202,11 +185,6 @@ function parsePeriodBody(body = {}) {
   return { name, startedAt, endedAt, isActive, mode };
 }
 
-/**
- * Tolak periode yang rentang tanggalnya (inklusif) beririsan dengan periode lain.
- * Periode yang ditutup lebih awal dianggap berakhir pada tanggal penutupannya (WIB).
- * Pemanggil wajib sudah mengunci tabel reward_periods agar tidak terjadi race.
- */
 async function assertNoOverlappingPeriod(client, startedAt, endedAt, excludeId = null) {
   const { rows } = await client.query(
     `SELECT period_name, started_at::text, effective_end::text AS ended_at
@@ -340,12 +318,7 @@ export async function deletePeriod(actorId, periodId) {
   }
 }
 
-// ─── Papan peringkat ────────────────────────────────────────────────────────
 
-/**
- * Peringkat peminjam berdasarkan total poin yang diperoleh selama periode
- * (tanggal dihitung dalam WIB, inklusif tanggal selesai).
- */
 export async function getPeriodLeaderboard(periodId, { limit = 20 } = {}) {
   const id = parseId(periodId, "ID periode");
   const max = Math.min(100, Math.max(1, Math.floor(Number(limit)) || 20));
@@ -396,7 +369,6 @@ async function queryPeriodRanking(client, periodId, limit, userId = null) {
   return rows;
 }
 
-// ─── Penghargaan ────────────────────────────────────────────────────────────
 
 export async function giveAward(actorId, periodId, body = {}) {
   return finalizePeriod(parseId(periodId, "ID periode"), {
@@ -446,8 +418,6 @@ async function finalizePeriod(periodId, manual = null) {
       throw httpError(400, `Ketik "${RESET_CONFIRMATION}" untuk menutup periode lebih awal`);
     }
 
-    // Pengembalian memperbarui gamifikasi sebelum mencatat transaksi poin.
-    // Tunggu penulisan yang sedang berjalan sebelum mengambil skor dan mereset saldo.
     await client.query("LOCK TABLE user_gamifications IN SHARE ROW EXCLUSIVE MODE");
     const { rows: [closed] } = await client.query(
       `UPDATE reward_periods SET is_active = FALSE, finalized_at = clock_timestamp()

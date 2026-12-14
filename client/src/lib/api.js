@@ -13,15 +13,9 @@ export function setToken(token) {
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token)
     else localStorage.removeItem(TOKEN_KEY)
-  } catch {
-    // localStorage tidak tersedia (mode privat), abaikan
-  }
+  } catch {}
 }
 
-/**
- * Panggil API backend. Token login otomatis dikirim.
- * Melempar Error berisi pesan dari server kalau respon tidak sukses.
- */
 export async function api(path, { method = 'GET', body } = {}) {
   const token = getToken()
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
@@ -39,7 +33,6 @@ export async function api(path, { method = 'GET', body } = {}) {
     throw new Error(UNREACHABLE)
   }
 
-  // 502/503/504 tanpa JSON = proxy Vite tidak bisa menghubungi backend
   const data = await res.json().catch(() => null)
   if (!data && res.status >= 502 && res.status <= 504) {
     throw new Error(UNREACHABLE)
@@ -54,10 +47,6 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data
 }
 
-/**
- * Unduh file dari API (mis. ekspor Excel) dengan token login, lalu simpan di browser.
- * Nama file diambil dari header Content-Disposition bila tersedia.
- */
 export async function apiDownload(path, fallbackFilename = 'download') {
   const token = getToken()
   let res

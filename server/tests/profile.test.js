@@ -86,7 +86,6 @@ test("Ketiga role (Peminjam, Tendik, Kadep) dapat melihat dan mengubah profilnya
   for (const role of ["Peminjam", "Tendik", "Kadep"]) {
     const user = await createTestUser(role);
 
-    // 1. GET /api/profile
     const getRes = await fetch(`${baseUrl}/api/profile`, {
       headers: { Authorization: `Bearer ${user.token}` },
     });
@@ -99,7 +98,6 @@ test("Ketiga role (Peminjam, Tendik, Kadep) dapat melihat dan mengubah profilnya
     assert.equal(getData.data.user.has_password, true);
     assert.equal(getData.data.user.password_hash, undefined);
 
-    // 2. PUT /api/profile mengubah nama lengkap
     const updatedName = `Nama Baru ${role}`;
     const putRes = await fetch(`${baseUrl}/api/profile`, {
       method: "PUT",
@@ -115,7 +113,6 @@ test("Ketiga role (Peminjam, Tendik, Kadep) dapat melihat dan mengubah profilnya
     assert.equal(putData.data.user.email, user.email);
     assert.equal(putData.data.user.role, role);
 
-    // 3. Verifikasi data di PostgreSQL dan /api/auth/me langsung sinkron
     const meRes = await fetch(`${baseUrl}/api/auth/me`, {
       headers: { Authorization: `Bearer ${user.token}` },
     });
@@ -127,7 +124,6 @@ test("Ketiga role (Peminjam, Tendik, Kadep) dapat melihat dan mengubah profilnya
 test("Upload, ganti, akses file statis, dan hapus foto profil berfungsi", async () => {
   const user = await createTestUser("Peminjam");
 
-  // PNG 1x1 valid
   const pngBytes = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
     "base64"
@@ -150,11 +146,9 @@ test("Upload, ganti, akses file statis, dan hapus foto profil berfungsi", async 
   createdFiles.push(savedFilePath);
   assert.equal(fs.existsSync(savedFilePath), true, "File avatar harus ada di disk");
 
-  // File dapat diakses via static URL
   const staticRes = await fetch(`${baseUrl}${avatarUrl}`);
   assert.equal(staticRes.status, 200);
 
-  // Update nama saja tidak menghapus foto profil yang sudah ada
   const nameOnlyRes = await fetch(`${baseUrl}/api/profile`, {
     method: "PUT",
     headers: {
@@ -167,7 +161,6 @@ test("Upload, ganti, akses file statis, dan hapus foto profil berfungsi", async 
   const nameOnlyData = await nameOnlyRes.json();
   assert.equal(nameOnlyData.data.user.avatar_url, avatarUrl);
 
-  // Hapus foto profil
   const removeRes = await fetch(`${baseUrl}/api/profile`, {
     method: "PUT",
     headers: {
@@ -185,7 +178,6 @@ test("Email, role, dan user_id lain tidak dapat diubah (proteksi read-only & IDO
   const peminjam = await createTestUser("Peminjam");
   const tendik = await createTestUser("Tendik");
 
-  // Coba ubah email
   const emailRes = await fetch(`${baseUrl}/api/profile`, {
     method: "PUT",
     headers: {
@@ -196,7 +188,6 @@ test("Email, role, dan user_id lain tidak dapat diubah (proteksi read-only & IDO
   });
   assert.equal(emailRes.status, 400);
 
-  // Coba ubah role
   const roleRes = await fetch(`${baseUrl}/api/profile`, {
     method: "PUT",
     headers: {
@@ -207,7 +198,6 @@ test("Email, role, dan user_id lain tidak dapat diubah (proteksi read-only & IDO
   });
   assert.equal(roleRes.status, 400);
 
-  // Coba ubah profil user lain via user_id di body
   const idorRes = await fetch(`${baseUrl}/api/profile`, {
     method: "PUT",
     headers: {
@@ -218,7 +208,6 @@ test("Email, role, dan user_id lain tidak dapat diubah (proteksi read-only & IDO
   });
   assert.equal(idorRes.status, 403);
 
-  // Pastikan profil Tendik tidak tersentuh
   const tendikCheck = await fetch(`${baseUrl}/api/profile`, {
     headers: { Authorization: `Bearer ${tendik.token}` },
   });
@@ -229,7 +218,6 @@ test("Email, role, dan user_id lain tidak dapat diubah (proteksi read-only & IDO
 test("Ganti kata sandi memvalidasi kata sandi lama dan baru dengan benar", async () => {
   const user = await createTestUser("Kadep", "sandiLama123");
 
-  // Salah kata sandi lama
   const wrongOld = await fetch(`${baseUrl}/api/profile/password`, {
     method: "PUT",
     headers: {
@@ -244,7 +232,6 @@ test("Ganti kata sandi memvalidasi kata sandi lama dan baru dengan benar", async
   });
   assert.equal(wrongOld.status, 400);
 
-  // Kata sandi baru terlalu pendek
   const shortNew = await fetch(`${baseUrl}/api/profile/password`, {
     method: "PUT",
     headers: {
@@ -259,7 +246,6 @@ test("Ganti kata sandi memvalidasi kata sandi lama dan baru dengan benar", async
   });
   assert.equal(shortNew.status, 400);
 
-  // Konfirmasi tidak cocok
   const mismatch = await fetch(`${baseUrl}/api/profile/password`, {
     method: "PUT",
     headers: {
@@ -274,7 +260,6 @@ test("Ganti kata sandi memvalidasi kata sandi lama dan baru dengan benar", async
   });
   assert.equal(mismatch.status, 400);
 
-  // Berhasil ganti kata sandi
   const successRes = await fetch(`${baseUrl}/api/profile/password`, {
     method: "PUT",
     headers: {
@@ -289,7 +274,6 @@ test("Ganti kata sandi memvalidasi kata sandi lama dan baru dengan benar", async
   });
   assert.equal(successRes.status, 200);
 
-  // Login dengan sandi lama ditolak, dengan sandi baru berhasil
   const oldLogin = await fetch(`${baseUrl}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -319,7 +303,6 @@ test("Unggah file selain gambar ditolak 400 dan audit log perubahan profil terca
   });
   assert.equal(badUploadRes.status, 400);
 
-  // Ubah nama valid dan cek audit log tercatat
   const okRes = await fetch(`${baseUrl}/api/profile`, {
     method: "PUT",
     headers: {

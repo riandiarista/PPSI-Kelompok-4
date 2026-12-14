@@ -5,22 +5,16 @@ import db from "../src/config/db.js";
 import { parseLoanPeriod, reviewQueueDate, todayWib } from "../src/services/loanService.js";
 import { LOAN_RULES } from "../src/constants/loanRules.js";
 
-// ==========================================
-// UNIT: aturan tanggal (tanpa database)
-// ==========================================
-
 describe("Aturan tanggal peminjaman", () => {
-  // Rabu, 18 Nov 2026 10:00 WIB
   const now = new Date("2026-11-18T10:00:00+07:00");
 
   test("rentang dihitung dari 00:00 WIB dengan akhir eksklusif", () => {
     const p = parseLoanPeriod({ item_id: 1, borrow_date: "2026-11-20", duration_days: 2 }, now);
-    assert.equal(p.start.toISOString(), "2026-11-19T17:00:00.000Z"); // 20 Nov 00:00 WIB
-    assert.equal(p.end.toISOString(), "2026-11-21T17:00:00.000Z"); // 22 Nov 00:00 WIB
+    assert.equal(p.start.toISOString(), "2026-11-19T17:00:00.000Z");
+    assert.equal(p.end.toISOString(), "2026-11-21T17:00:00.000Z");
   });
 
   test("hari ini dalam WIB, bukan UTC", () => {
-    // 19 Nov 01:00 WIB = 18 Nov 18:00 UTC
     assert.equal(todayWib(new Date("2026-11-18T18:00:00Z")), "2026-11-19");
   });
 
@@ -46,15 +40,11 @@ describe("Aturan tanggal peminjaman", () => {
   });
 
   test("pengajuan akhir pekan masuk antrean Senin", () => {
-    assert.equal(reviewQueueDate("2026-11-20"), "2026-11-20"); // Jumat
-    assert.equal(reviewQueueDate("2026-11-21"), "2026-11-23"); // Sabtu -> Senin
-    assert.equal(reviewQueueDate("2026-11-22"), "2026-11-23"); // Minggu -> Senin
+    assert.equal(reviewQueueDate("2026-11-20"), "2026-11-20");
+    assert.equal(reviewQueueDate("2026-11-21"), "2026-11-23");
+    assert.equal(reviewQueueDate("2026-11-22"), "2026-11-23");
   });
 });
-
-// ==========================================
-// INTEGRASI: endpoint /api/loans (database sungguhan)
-// ==========================================
 
 let server;
 let baseUrl;
@@ -96,7 +86,6 @@ const ajukan = (body, token = peminjamToken) =>
 const cek = (q, token = peminjamToken) =>
   req(`/api/loans/availability?${new URLSearchParams({ item_id: itemId, ...q })}`, { token });
 
-// Sisipkan pengajuan langsung ke database (untuk menyiapkan kondisi bentrok)
 async function seedRequest({ borrowerId, status, date, days }) {
   await db.query(
     `INSERT INTO loan_requests (borrower_id, item_id, purpose, planned_start_at, planned_end_at, request_status)
@@ -118,7 +107,7 @@ before(async () => {
   peminjamToken = p.token;
   peminjamId = p.user.user_id;
   tendikToken = t.token;
-  otherUserId = t.user.user_id; // dipakai sebagai "peminjam lain" untuk data seed
+  otherUserId = t.user.user_id;
 
   const stamp = Date.now();
   const cat = await db.query(
@@ -137,7 +126,6 @@ before(async () => {
 });
 
 after(async () => {
-  // Bersihkan data tes (audit_logs memang tidak bisa dihapus, dan tidak perlu)
   if (categoryId) {
     await db.query("DELETE FROM loan_requests WHERE item_id IN ($1, $2)", [itemId, maintenanceItemId]);
     await db.query("DELETE FROM items WHERE category_id = $1", [categoryId]);
@@ -185,7 +173,6 @@ describe("API pengajuan peminjaman", () => {
   });
 
   test("tepat setelah jadwal sebelumnya selesai -> tidak bentrok", async () => {
-    // Pengajuan sebelumnya: base selama 2 hari = [base, base+2)
     const res = await ajukan({ borrow_date: addDays(base, 2), duration_days: 1 });
     assert.equal(res.status, 201, res.body?.message);
   });

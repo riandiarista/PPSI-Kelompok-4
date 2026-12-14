@@ -33,7 +33,6 @@ export default function App() {
 function AppRoutes() {
   const { user, checking } = useAuth()
 
-  // Menunggu cek sesi ke server supaya tidak "berkedip" ke halaman login
   if (checking) {
     return <div className="flex min-h-screen items-center justify-center text-[14px] text-muted">Memuat...</div>
   }

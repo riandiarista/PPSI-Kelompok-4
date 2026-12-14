@@ -1,8 +1,3 @@
-/**
- * kadepNotificationService.js — Background job & template email HTML responsif
- * untuk notifikasi pengajuan peminjaman barang baru ke Ketua Departemen (Kadep).
- */
-
 import db from "../config/db.js";
 import { ROLES } from "../constants/roles.js";
 import { getTransporter, sendEmail } from "./emailService.js";
@@ -23,11 +18,6 @@ const activePromises = new Set();
 let isDraining = false;
 let autoNotifyInTest = false;
 
-/**
- * Mengatur apakah background job otomatis berjalan saat running di `node --test`.
- * Default false agar test suite lain tidak mengirim email SMTP sungguhan atau
- * meninggalkan query pool terbuka setelah `db.end()`.
- */
 export function setAutoNotifyInTest(enabled) {
   autoNotifyInTest = Boolean(enabled);
 }
@@ -45,15 +35,11 @@ export function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-// Alamat frontend yang sudah di-deploy (Vercel) dan alamat dev lokal (Vite).
 export const PRODUCTION_CLIENT_URL = "https://ppsi-kelompok-4.vercel.app";
 const DEV_CLIENT_URL = "http://localhost:5173";
 
 const isLocalUrl = (url) => /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(url);
 
-// Alamat frontend untuk tombol/tautan di semua email. Urutan: override -> env CLIENT_URL
-// (alamat pertama bila dipisah koma) -> bawaan. Di production, alamat localhost tidak
-// pernah dipakai karena tidak bisa dibuka penerima email.
 export function resolveClientBaseUrl(overrideUrl = null) {
   const isProd = process.env.NODE_ENV === "production";
   const fromEnv = String(process.env.CLIENT_URL || "").split(",")[0];
@@ -63,7 +49,6 @@ export function resolveClientBaseUrl(overrideUrl = null) {
   return isProd ? PRODUCTION_CLIENT_URL : DEV_CLIENT_URL;
 }
 
-/** Peringatan saat start bila CLIENT_URL di production kosong / masih localhost. */
 export function warnIfClientUrlMisconfigured() {
   if (process.env.NODE_ENV !== "production") return;
   const fromEnv = String(process.env.CLIENT_URL || "").split(",")[0].trim();
@@ -74,19 +59,11 @@ export function warnIfClientUrlMisconfigured() {
   }
 }
 
-/**
- * Membangun URL langsung ke halaman detail approval pengajuan di dashboard Kadep.
- */
 export function buildKadepApprovalDetailUrl(requestId, clientBaseUrl = null) {
   const base = resolveClientBaseUrl(clientBaseUrl);
   return `${base}/kadep/antrean?request_id=${encodeURIComponent(String(requestId))}`;
 }
 
-/**
- * Format rentang tanggal peminjaman dalam bahasa Indonesia (WIB).
- * planned_end_at bersifat eksklusif ([start, end)), sehingga tanggal akhir
- * yang ditampilkan adalah `end - 1ms` dalam zona waktu Asia/Jakarta.
- */
 export function formatLoanDateRangeWib(startAt, endAt) {
   const fmt = new Intl.DateTimeFormat("id-ID", {
     weekday: "long",
@@ -105,18 +82,6 @@ export function formatLoanDateRangeWib(startAt, endAt) {
   return startStr === endStr ? startStr : `${startStr} – ${endStr}`;
 }
 
-/**
- * Membangun konten email (subject, text, html) untuk notifikasi ke Kadep.
- *
- * Urutan isi sesuai kebutuhan keterbacaan dan estetika:
- *   1. Nama peminjam
- *   2. NIM
- *   3. Jurusan
- *   4. Detail barang (nama barang, kategori, kondisi, keperluan)
- *   5. Tanggal dan durasi peminjaman
- *   6. Poin (saldo poin + level kedisiplinan)
- *   7. Tombol CTA "Tinjau Pengajuan" ke halaman detail approval dashboard Kadep
- */
 export function buildNewLoanKadepEmail({
   requestId,
   kadepName = "Ketua Departemen",
@@ -361,10 +326,6 @@ Email otomatis dari Enventory UNP. Mohon tidak membalas email ini.`;
   };
 }
 
-/**
- * Membangun satu email gabungan untuk keranjang berisi lebih dari satu barang,
- * agar Kadep tidak menerima satu email per barang.
- */
 export function buildNewLoanCartKadepEmail({
   cartId,
   kadepName = "Ketua Departemen",
@@ -574,10 +535,6 @@ Email otomatis dari Enventory UNP. Mohon tidak membalas email ini.`;
   return { subject, text, html, reviewUrl };
 }
 
-/**
- * Mengambil detail pengajuan peminjaman beserta identitas peminjam,
- * detail barang, dan saldo poin untuk kebutuhan notifikasi ke Kadep.
- */
 export async function getLoanNotificationContext(requestId, client = db) {
   const { rows } = await client.query(
     `SELECT
@@ -622,10 +579,6 @@ export async function getLoanNotificationContext(requestId, client = db) {
   };
 }
 
-/**
- * Mengambil seluruh akun Kadep yang aktif, sudah disetujui, tidak terhapus,
- * dan tidak sedang dibekukan.
- */
 export async function getActiveKadepRecipients(client = db) {
   const { rows } = await client.query(
     `SELECT u.user_id, u.full_name, u.email
@@ -643,9 +596,6 @@ export async function getActiveKadepRecipients(client = db) {
   return rows;
 }
 
-/**
- * Mengirim notifikasi email pengajuan peminjaman baru ke semua Kadep aktif.
- */
 export async function sendNewLoanNotificationToKadepNow({
   requestId,
   requestIds = null,
@@ -654,7 +604,6 @@ export async function sendNewLoanNotificationToKadepNow({
   client = db,
   skipUserIds = null,
 } = {}) {
-  // Beberapa pengajuan dari satu keranjang digabung menjadi satu email per Kadep.
   const ids = Array.isArray(requestIds) && requestIds.length > 0 ? requestIds : [requestId];
   const contexts = [];
   for (const id of ids) {
@@ -767,7 +716,6 @@ export async function sendNewLoanNotificationToKadepNow({
     };
   });
 
-  // Catat ringkasan pengiriman notifikasi ke audit_logs (tanpa membatalkan transaksi jika gagal)
   if (sent > 0 || failed > 0) {
     for (const ctx of contexts) await client
       .query(
@@ -832,7 +780,6 @@ async function processSingleJob(job) {
         alreadySentUserIds.add(uid);
       }
 
-      // Retry hanya untuk penerima yang gagal bila masih ada jatah percobaan
       if (result.failed > 0 && attempt < job.maxAttempts) {
         await sleep(job.retryDelayMs * attempt);
         continue;
@@ -876,15 +823,7 @@ function drainQueue() {
   activePromises.add(jobPromise);
 }
 
-/**
- * Menjadwalkan pengiriman notifikasi email ke Kadep secara asynchronous
- * (background job non-blocking) menggunakan antrean internal berbasis event-loop.
- *
- * Pemanggil (seperti endpoint POST /api/loans/request) langsung menerima kontrol
- * kembali tanpa menunggu koneksi SMTP selesai.
- */
 export function enqueueNewLoanNotification(requestId, options = {}) {
-  // Menerima satu ID atau array ID (pengajuan satu keranjang → satu email gabungan).
   const reqIds = (Array.isArray(requestId) ? requestId : [requestId]).map(Number);
   if (reqIds.length === 0 || reqIds.some((id) => !Number.isInteger(id) || id <= 0)) {
     return { queued: false, reason: "invalid_request_id" };
@@ -911,12 +850,7 @@ export function enqueueNewLoanNotification(requestId, options = {}) {
   return { queued: true, requestId: reqId, requestIds: reqIds };
 }
 
-/**
- * Menunggu seluruh antrean background job notifikasi Kadep selesai diproses
- * (berguna untuk pengujian terintegrasi yang deterministik).
- */
 export async function waitForKadepNotificationQueue() {
-  // Beri kesempatan event-loop memicu setImmediate
   await new Promise((resolve) => setImmediate(resolve));
   while (activePromises.size > 0 || pendingQueue.length > 0) {
     await Promise.all([...activePromises]);

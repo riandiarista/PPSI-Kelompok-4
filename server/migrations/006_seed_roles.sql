@@ -1,4 +1,3 @@
--- Data awal. Sesuaikan nama role dengan dokumen kebutuhan.
 INSERT INTO roles (role_name) VALUES
   ('Peminjam'),
   ('Tendik'),

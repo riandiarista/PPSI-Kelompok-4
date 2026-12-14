@@ -16,7 +16,6 @@ async function main() {
 
   const hash = await bcrypt.hash("password123", 10);
 
-  // 1. Pastikan user Tendik & Kadep ada
   const tendikRes = await client.query(
     "SELECT user_id FROM users WHERE email = 'tendik@demo.test'"
   );
@@ -47,7 +46,6 @@ async function main() {
     kadepId = insertKadep.rows[0].user_id;
   }
 
-  // 2. Buat Peminjam C, D, E, F sesuai gambar
   const borrowers = [
     { name: "Peminjam C", email: "peminjam.c@demo.test" },
     { name: "Peminjam D", email: "peminjam.d@demo.test" },
@@ -76,7 +74,6 @@ async function main() {
     }
   }
 
-  // 3. Kategori
   const categories = ["Buku", "Kamera", "Proyektor", "Elektronik"];
   const categoryIds = {};
   for (const catName of categories) {
@@ -96,14 +93,6 @@ async function main() {
     }
   }
 
-  // 4. Barang sesuai UI:
-  // - Buku sumbangan dosen (Buku, Tersedia)
-  // - Kamera DSLR (Kamera, Tersedia)
-  // - Proyektor (infokus) 01 (Proyektor, Tersedia)
-  // - Proyektor (infokus) 02 (Proyektor, Dipinjam)
-  // - Speaker portabel (Elektronik, Tersedia)
-  // - Tripod (Kamera, Tersedia)
-  // - Mikrofon Nirkabel (Elektronik, Perbaikan)
   const itemsData = [
     { name: "Buku sumbangan dosen", cat: "Buku", cond: "good", status: "available" },
     { name: "Kamera DSLR", cat: "Kamera", cond: "good", status: "available" },
@@ -138,12 +127,6 @@ async function main() {
     }
   }
 
-  // 5. Riwayat Peminjaman sesuai gambar UI:
-  // Card 1: Buku sumbangan dosen | Peminjam C | 1 – 8 Okt · kembali 8 Okt | Tepat waktu | Kondisi rusak
-  // Card 2: Kamera DSLR | Peminjam E | 1 – 2 Okt · kembali 3 Okt | Terlambat 1 hari | Kondisi baik
-  // Card 3: Proyektor (infokus) 01 | Peminjam D | 12 – 14 Okt · kembali 14 Okt | Tepat waktu | Kondisi baik
-  // Card 4: Speaker portabel | Peminjam F | 5 – 6 Okt · kembali 6 Okt | Tepat waktu | Kondisi baik
-  // Card 5: Tripod | Peminjam E | 15 – 16 Okt · kembali 16 Okt | Tepat waktu | Kondisi baik
   const historyData = [
     {
       itemName: "Buku sumbangan dosen",
@@ -216,7 +199,6 @@ async function main() {
     const itemId = itemIds[h.itemName];
     const borrowerId = borrowerIds[h.borrowerName];
 
-    // Cek apakah loan request ini sudah ada
     const checkReq = await client.query(
       "SELECT request_id FROM loan_requests WHERE item_id = $1 AND borrower_id = $2 AND planned_start_at = $3",
       [itemId, borrowerId, h.start]
@@ -234,7 +216,6 @@ async function main() {
       );
       requestId = insReq.rows[0].request_id;
 
-      // Approval
       await client.query(
         `INSERT INTO approval_decisions (request_id, approver_id, decision, reason)
          VALUES ($1, $2, 'approved', 'Disetujui untuk kegiatan akademik')
@@ -243,7 +224,6 @@ async function main() {
       );
     }
 
-    // Loan transaction
     const checkLt = await client.query(
       "SELECT loan_id FROM loan_transactions WHERE request_id = $1",
       [requestId]
@@ -262,7 +242,6 @@ async function main() {
       loanId = insLt.rows[0].loan_id;
     }
 
-    // Return inspection
     await client.query(
       `INSERT INTO return_inspections (loan_id, confirmed_by, returned_at, return_condition, notes, late_days)
        VALUES ($1, $2, $3, $4, $5, $6)
@@ -276,7 +255,6 @@ async function main() {
     console.log(`Seeded history loan for ${h.itemName} - ${h.borrowerName}`);
   }
 
-  // 6. Seed beberapa log aktivitas ke audit_logs
   const auditEntries = [
     {
       actor_id: tendikId,

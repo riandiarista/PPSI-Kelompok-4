@@ -1,14 +1,3 @@
-// Mengisi data demo untuk SELURUH alur aplikasi:
-//   akun → kategori & barang → pengajuan (antrean Kadep) → disetujui (serah terima Tendik)
-//   → sedang dipinjam / terlambat (pengembalian Tendik) → riwayat pengembalian + poin & level
-//   → periode reward + pemenang (aturan poin & reward Kadep) → audit log.
-//
-//   npm run seed:demo
-//
-// Aman dijalankan berulang: akun, kategori, barang, reward, dan periode dicari berdasarkan
-// nama/email; data peminjaman hanya dibuat sekali (dilewati kalau sudah pernah di-seed).
-// Tanggal pengajuan aktif dihitung relatif terhadap hari ini supaya antrean, serah terima,
-// dan keterlambatan selalu terlihat. Riwayat memakai tanggal tetap (Feb–Nov 2026).
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import db from "../src/config/db.js";
@@ -22,8 +11,6 @@ if (process.env.NODE_ENV === "production") {
 
 const PASSWORD = "password123";
 const DAY = 24 * 60 * 60 * 1000;
-
-// ─── Data master ────────────────────────────────────────────────────────────
 
 const STAFF = [
   { key: "tendik", full_name: "Demo Tendik", email: "tendik@demo.test", role: "Tendik" },
@@ -68,16 +55,12 @@ const PERIODS = [
   { key: "ganjil", name: "Semester Ganjil 2026/2027", start: "2026-08-01", end: "2027-01-31", active: true },
 ];
 
-// Pemenang periode lalu (periode aktif sengaja dikosongkan agar Kadep bisa mencoba memberi reward)
 const AWARDS = [
   { period: "genap", reward: "Peminjam Paling Disiplin", user: "rina", note: "Poin tertinggi semester genap, selalu tepat waktu." },
   { period: "genap", reward: "Peminjam Paling Bertanggung Jawab", user: "siti", note: "Barang selalu kembali dalam kondisi baik." },
 ];
 
-// Riwayat peminjaman yang sudah dikembalikan (tanggal WIB, jam 08:00 serah terima).
-// late = hari keterlambatan, cond = kondisi saat kembali.
 const HISTORY = [
-  // Semester Genap 2025/2026
   { user: "rina", item: "epson", start: "2026-02-16", days: 2, late: 0, cond: "good", purpose: "Presentasi seminar proposal" },
   { user: "siti", item: "canon", start: "2026-03-02", days: 3, late: 0, cond: "good", purpose: "Dokumentasi kegiatan himpunan" },
   { user: "fajar", item: "lenovo", start: "2026-03-09", days: 5, late: 0, cond: "good", purpose: "Pengolahan data penelitian" },
@@ -89,7 +72,6 @@ const HISTORY = [
   { user: "nadia", item: "mic", start: "2026-06-08", days: 1, late: 0, cond: "good", purpose: "Lomba debat" },
   { user: "dimas", item: "asus", start: "2026-06-15", days: 3, late: 0, cond: "good", purpose: "Praktikum pemrograman" },
 
-  // Semester Ganjil 2026/2027 (periode aktif)
   { user: "rina", item: "canon", start: "2026-08-10", days: 2, late: 0, cond: "good", purpose: "Dokumentasi PKKMB" },
   { user: "fajar", item: "epson", start: "2026-08-17", days: 1, late: 0, cond: "good", purpose: "Presentasi tugas kelompok" },
   { user: "siti", item: "lenovo", start: "2026-08-24", days: 4, late: 0, cond: "minor_damage", purpose: "Analisis data skripsi", notes: "Satu tombol keyboard agak macet" },
@@ -110,11 +92,6 @@ const HISTORY = [
   { user: "nadia", item: "hdmi", start: "2026-11-16", days: 1, late: 0, cond: "good", purpose: "Presentasi magang" },
 ];
 
-// Pengajuan / peminjaman aktif — tanggal relatif terhadap hari ini (WIB)
-//   stage: pending   → antrean persetujuan Kadep
-//          rejected  → riwayat persetujuan (ditolak)
-//          approved  → menunggu serah terima Tendik
-//          borrowed  → sedang dipinjam (offset negatif pada due = terlambat)
 const ACTIVE = [
   { stage: "borrowed", user: "nadia", item: "lenovo", start: -2, days: 4, purpose: "Pengerjaan laporan magang" },
   { stage: "borrowed", user: "demo", item: "canon", start: -1, days: 4, purpose: "Dokumentasi lomba fotografi" },
@@ -130,8 +107,6 @@ const ACTIVE = [
   { stage: "rejected", user: "dimas", item: "canon", start: 5, days: 3, purpose: "Liburan pribadi", reason: "Keperluan bukan kegiatan akademik/departemen" },
 ];
 
-// ─── Helper waktu (WIB = UTC+7) ─────────────────────────────────────────────
-
 function todayWib() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
 }
@@ -142,14 +117,11 @@ function addDays(dateStr, n) {
   return d.toISOString().slice(0, 10);
 }
 
-// Tanggal "YYYY-MM-DD" + jam WIB → Date
 function wib(dateStr, hour = 8, minute = 0) {
   const hh = String(hour).padStart(2, "0");
   const mm = String(minute).padStart(2, "0");
   return new Date(`${dateStr}T${hh}:${mm}:00+07:00`);
 }
-
-// ─── Seeder ─────────────────────────────────────────────────────────────────
 
 const client = await db.connect();
 
@@ -177,18 +149,15 @@ try {
   const hash = await bcrypt.hash(PASSWORD, 10);
   const today = todayWib();
 
-  // Aturan poin & level yang sedang berlaku (bisa sudah diubah Kadep)
   const settings = await getPointSettings(client);
   const calculateLevel = (balance) => calcLevel(balance, settings.levels);
   const calculatePointDelta = (opts) => calcDelta({ ...opts, rules: settings.rules });
 
-  // 1. Akun
   const ids = {};
   for (const s of STAFF) ids[s.key] = await upsertUser(s, s.role, hash);
   for (const b of BORROWERS) ids[b.key] = await upsertUser(b, "Peminjam", hash);
   console.log(`Akun siap: ${STAFF.length} staf, ${BORROWERS.length} peminjam`);
 
-  // 2. Kategori & barang
   const catIds = {};
   for (const name of CATEGORIES) {
     const { rows } = await client.query(
@@ -221,7 +190,6 @@ try {
   }
   console.log(`Kategori: ${CATEGORIES.length}, barang: ${ITEMS.length} (${newItems} baru)`);
 
-  // 3. Reward & periode
   const rewardIds = {};
   for (const r of REWARDS) {
     const found = await client.query("SELECT reward_id FROM rewards WHERE reward_name = $1 LIMIT 1", [r.name]);
@@ -246,7 +214,6 @@ try {
   }
   console.log(`Reward: ${REWARDS.length}, periode: ${PERIODS.length}`);
 
-  // 4. Peminjaman — hanya sekali
   const already = await client.query(
     "SELECT 1 FROM loan_requests WHERE borrower_id = $1 LIMIT 1",
     [ids.rina]
@@ -254,7 +221,6 @@ try {
   if (already.rows.length) {
     console.log("Data peminjaman demo sudah ada — dilewati.");
   } else {
-    // Saldo poin berjalan per peminjam (mulai dari saldo yang sudah ada)
     const balance = {};
     for (const b of BORROWERS) {
       const { rows } = await client.query(
@@ -264,9 +230,8 @@ try {
       );
       balance[b.key] = rows[0].point_balance;
     }
-    const itemState = {}; // kondisi & status terakhir tiap barang
+    const itemState = {};
 
-    // 4a. Riwayat pengembalian (urut kronologis supaya saldo dihitung benar)
     const history = [...HISTORY].sort((a, b) => a.start.localeCompare(b.start));
     let pointTxCount = 0;
     for (const h of history) {
@@ -300,7 +265,6 @@ try {
         [loanId, ids.tendik, returnedAt, h.cond, h.notes ?? null, h.late]
       );
 
-      // Poin — rumus sama dengan returnService.confirmReturn
       const { delta, breakdown } = calculatePointDelta({ lateDays: h.late, returnCondition: h.cond });
       const newBalance = Math.max(0, balance[h.user] + delta);
       const actualDelta = newBalance - balance[h.user];
@@ -343,7 +307,6 @@ try {
     }
     console.log(`Riwayat: ${history.length} pengembalian, ${pointTxCount} transaksi poin`);
 
-    // 4b. Pengajuan & peminjaman aktif
     const counts = {};
     for (const a of ACTIVE) {
       const borrowerId = ids[a.user];
@@ -393,7 +356,6 @@ try {
     console.log("Pengajuan aktif:", counts);
   }
 
-  // 5. Pemenang periode lalu
   let newAwards = 0;
   for (const aw of AWARDS) {
     const period = PERIODS.find((p) => p.key === aw.period);

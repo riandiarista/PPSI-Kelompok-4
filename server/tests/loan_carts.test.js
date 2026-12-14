@@ -116,7 +116,6 @@ test("Keranjang atomik, dengan jadwal, keputusan, serah terima, poin, dan email 
   await waitForKadepNotificationQueue();
   assert.equal(emails.length, 0);
 
-  // Keranjang dikirim bersamaan dengan urutan barang berbeda. Satu berhasil, satu bentrok.
   const results = await Promise.all([submit(rows), submit([rows[1], rows[0], rows[2]])]);
   assert.deepEqual(results.map((res) => res.status).sort(), [201, 409]);
   const cart = results.find((res) => res.status === 201).data;
@@ -130,7 +129,6 @@ test("Keranjang atomik, dengan jadwal, keputusan, serah terima, poin, dan email 
 
   await waitForKadepNotificationQueue();
   const kadepMails = emails.filter((mail) => mail.to === kadepEmail);
-  // Satu keranjang → satu email gabungan ke Kadep yang memuat seluruh barang.
   assert.equal(kadepMails.length, 1);
   for (const item of [a, b, c]) {
     assert.ok(kadepMails[0].text.includes(`request_id=${item.request_id}`));

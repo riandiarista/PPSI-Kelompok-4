@@ -1,14 +1,7 @@
 import * as inventoryService from "../services/inventoryService.js";
 import * as inventoryExcelService from "../services/inventoryExcelService.js";
 
-/**
- * Controller untuk modul Inventaris Barang dan Kategori Barang.
- * Berperan menghubungkan route HTTP dengan inventoryService.
- */
 
-// ==========================================
-// KONTROLLER KATEGORI BARANG
-// ==========================================
 
 export async function getCategories(req, res, next) {
   try {
@@ -101,9 +94,6 @@ export async function deleteCategory(req, res, next) {
   }
 }
 
-// ==========================================
-// KONTROLLER INVENTARIS BARANG
-// ==========================================
 
 export async function getItems(req, res, next) {
   try {
@@ -147,10 +137,6 @@ export async function getItemById(req, res, next) {
   }
 }
 
-/**
- * Mengunggah file foto barang inventaris (hanya Tendik).
- * Mengembalikan static URL yang dapat diakses oleh frontend.
- */
 export async function uploadItemPhoto(req, res, next) {
   try {
     if (!req.file) {
@@ -260,9 +246,6 @@ export async function toggleItemActive(req, res, next) {
 }
 
 
-// ==========================================
-// KONTROLLER EKSPOR / IMPOR EXCEL
-// ==========================================
 
 function sendXlsx(res, { buffer, filename }) {
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -276,7 +259,6 @@ function parseBool(value, fallback) {
   return ["true", "1", "ya", "yes", "on"].includes(String(value).toLowerCase());
 }
 
-// GET /api/inventory/items/export -> unduh data inventaris (.xlsx) sesuai filter daftar barang
 export async function exportItems(req, res, next) {
   try {
     const { search, category_id, condition, availability_status, is_active } = req.query;
@@ -293,7 +275,6 @@ export async function exportItems(req, res, next) {
   }
 }
 
-// GET /api/inventory/import/template -> unduh template impor (.xlsx)
 export async function downloadImportTemplate(req, res, next) {
   try {
     sendXlsx(res, await inventoryExcelService.buildImportTemplate());
@@ -302,7 +283,6 @@ export async function downloadImportTemplate(req, res, next) {
   }
 }
 
-// POST /api/inventory/import (multipart: file, default_category_id, skip_existing, dry_run)
 export async function importItems(req, res, next) {
   try {
     if (!req.file) {
@@ -331,7 +311,6 @@ export async function importItems(req, res, next) {
   }
 }
 
-// GET /api/inventory/report/export -> unduh laporan inventaris (.xlsx) untuk Tendik & Kadep
 export async function exportInventoryReport(req, res, next) {
   try {
     const { search, availability_status } = req.query;

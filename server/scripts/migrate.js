@@ -1,6 +1,3 @@
-// Menjalankan file .sql di folder migrations secara berurutan.
-//   npm run migrate        -> jalankan migration yang belum pernah dijalankan
-//   npm run migrate:reset  -> HAPUS semua tabel lalu jalankan ulang (khusus development)
 import dotenv from "dotenv";
 import fs from "fs";
 import path from "path";
@@ -11,7 +8,6 @@ import { buildPoolConfig } from "../src/config/dbConfig.js";
 const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Pastikan .env dari folder server selalu terbaca terlepas dari mana perintah dijalankan
 dotenv.config({ path: path.join(__dirname, "..", ".env") });
 dotenv.config();
 

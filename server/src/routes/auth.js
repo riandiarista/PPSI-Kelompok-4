@@ -23,10 +23,8 @@ dotenv.config();
 
 const router = Router();
 
-// Hash palsu untuk timing-safe comparison saat email tidak terdaftar
 const DUMMY_HASH = bcrypt.hashSync("dummy-password", 10);
 
-// Token sementara khusus untuk melengkapi profil pendaftaran (bukan token login)
 const PROFILE_TOKEN_PURPOSE = "complete_profile";
 const PROFILE_TOKEN_EXPIRES_IN = "1h";
 
@@ -44,7 +42,6 @@ function signProfileToken(userId) {
   });
 }
 
-/** Respons untuk akun Google pending yang profilnya belum lengkap. */
 function profileIncompleteResponse(res, user, status = 200) {
   return res.status(status).json({
     success: true,
@@ -67,17 +64,11 @@ function profileIncompleteResponse(res, user, status = 200) {
   });
 }
 
-/**
- * Memverifikasi token Google ID Token dari client.
- * Mendukung verifikasi token Google resmi menggunakan google-auth-library.
- * Di lingkungan development, juga mendukung dev-mock token terenkripsi untuk kemudahan pengujian.
- */
 async function verifyGoogleToken(credential) {
   if (!credential || typeof credential !== "string") {
     throw new Error("Token Google tidak valid");
   }
 
-  // Development mock token untuk pengujian lokal tanpa credential Google Cloud aktif
   if (process.env.NODE_ENV === "development" && credential.startsWith("dev-mock:")) {
     try {
       const jsonStr = Buffer.from(credential.slice(9), "base64").toString("utf8");
@@ -98,7 +89,6 @@ async function verifyGoogleToken(credential) {
     }
   }
 
-  // Verifikasi resmi melalui Google Auth Library
   const clientId = String(process.env.GOOGLE_CLIENT_ID || "").trim();
   if (!clientId || clientId.includes("your-google-client-id")) {
     throw new Error("GOOGLE_CLIENT_ID belum dikonfigurasi dengan benar di server/.env");
@@ -135,7 +125,6 @@ async function verifyGoogleToken(credential) {
   };
 }
 
-// POST /api/auth/login  { email, password }
 router.post("/login", async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
@@ -230,7 +219,6 @@ router.post("/login", async (req, res) => {
   });
 });
 
-// POST /api/auth/google  { credential }
 router.post("/google", async (req, res) => {
   const credential = req.body?.credential;
   if (!credential) {
@@ -257,7 +245,6 @@ router.post("/google", async (req, res) => {
     });
   }
 
-  // 1. Periksa apakah sudah ada akun dengan Google User ID (sub) ini
   const { rows: existingGoogle } = await db.query(
     `SELECT u.user_id, u.full_name, u.email, u.nim, u.jurusan, u.is_active, u.registration_status,
             u.auth_provider, u.avatar_url, u.rejection_reason, r.role_name AS role,
@@ -271,12 +258,10 @@ router.post("/google", async (req, res) => {
   if (existingGoogle.length > 0) {
     const user = existingGoogle[0];
 
-    // Status: Pending, profil belum lengkap -> minta lengkapi profil dulu
     if (user.registration_status === "pending" && !isProfileComplete(user)) {
       return profileIncompleteResponse(res, user);
     }
 
-    // Status: Pending
     if (user.registration_status === "pending") {
       return res.status(403).json({
         success: false,
@@ -289,7 +274,6 @@ router.post("/google", async (req, res) => {
       });
     }
 
-    // Status: Rejected
     if (user.registration_status === "rejected") {
       return res.status(403).json({
         success: false,
@@ -303,7 +287,6 @@ router.post("/google", async (req, res) => {
       });
     }
 
-    // Status: Approved tapi nonaktif
     if (!user.is_active) {
       return res.status(403).json({
         success: false,
@@ -311,7 +294,6 @@ router.post("/google", async (req, res) => {
       });
     }
 
-    // Status: Dibekukan sementara (#48)
     if (user.is_frozen) {
       return res.status(403).json({
         success: false,
@@ -320,7 +302,6 @@ router.post("/google", async (req, res) => {
       });
     }
 
-    // Status: Approved dan aktif -> Berikan token login
     const token = jwt.sign({ user_id: user.user_id, role: user.role }, JWT_SECRET, {
       expiresIn: JWT_EXPIRES_IN,
     });
@@ -343,7 +324,6 @@ router.post("/google", async (req, res) => {
     });
   }
 
-  // 2. Periksa apakah email sudah terdaftar lewat metode lain (Lokal)
   const { rows: existingEmail } = await db.query(
     `SELECT user_id, email, auth_provider FROM users WHERE LOWER(email) = $1`,
     [googleUser.email]
@@ -356,8 +336,6 @@ router.post("/google", async (req, res) => {
     });
   }
 
-  // 3. Pendaftaran Akun Google Baru
-  // Otomatis mendapatkan role 'Peminjam' dan status 'pending'
   const client = await db.getClient ? await db.getClient() : db;
   try {
     const { rows: roleRows } = await db.query(
@@ -397,14 +375,11 @@ router.post("/google", async (req, res) => {
 
     const newUser = newUsers[0];
 
-    // Inisialisasi buku gamifikasi peminjam
     await db.query(
       `INSERT INTO user_gamifications (user_id) VALUES ($1) ON CONFLICT DO NOTHING`,
       [newUser.user_id]
     );
 
-    // Catat log pendaftaran Google. Pelaku dikosongkan (self_action) agar log
-    // tidak menghalangi penghapusan akun yang belum pernah meminjam.
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES (NULL, 'google_registration', 'user', $1, $2)`,
@@ -443,7 +418,6 @@ router.post("/google", async (req, res) => {
       });
     }
 
-    // Akun baru belum punya NIM & jurusan: wajib lengkapi profil sebelum masuk antrean Tendik
     return profileIncompleteResponse(res, newUser, 201);
   } catch (err) {
     console.error("Gagal mendaftarkan akun Google:", err);
@@ -454,9 +428,6 @@ router.post("/google", async (req, res) => {
   }
 });
 
-// POST /api/auth/complete-profile  { profile_token, full_name, nim, jurusan }
-// Melengkapi profil pendaftaran Google. Setelah lengkap, akun baru muncul
-// di Kelola Akun Tendik untuk disetujui.
 router.post("/complete-profile", async (req, res) => {
   let payload;
   try {
@@ -512,7 +483,6 @@ router.post("/complete-profile", async (req, res) => {
   });
 });
 
-// POST /api/auth/change-password  (untuk pengguna yang diwajibkan ganti password saat login pertama)
 router.post("/change-password", authenticate, async (req, res) => {
   const oldPassword = String(req.body?.old_password || "");
   const newPassword = String(req.body?.new_password || "");
@@ -560,8 +530,6 @@ router.post("/change-password", authenticate, async (req, res) => {
   });
 });
 
-// POST /api/auth/forgot-password  { email }
-// Selalu membalas pesan yang sama agar email terdaftar tidak dapat ditebak.
 router.post("/forgot-password", async (req, res) => {
   try {
     await requestPasswordReset({ email: req.body?.email, ip: req.ip });
@@ -574,7 +542,6 @@ router.post("/forgot-password", async (req, res) => {
   res.json({ success: true, message: GENERIC_FORGOT_MESSAGE });
 });
 
-// POST /api/auth/reset-password/verify  { token }  -> cek tautan reset masih berlaku
 router.post("/reset-password/verify", async (req, res, next) => {
   try {
     const data = await verifyResetToken(req.body?.token);
@@ -584,7 +551,6 @@ router.post("/reset-password/verify", async (req, res, next) => {
   }
 });
 
-// POST /api/auth/reset-password  { token, new_password }
 router.post("/reset-password", async (req, res, next) => {
   try {
     await resetPassword({ token: req.body?.token, newPassword: req.body?.new_password });
@@ -597,12 +563,10 @@ router.post("/reset-password", async (req, res, next) => {
   }
 });
 
-// GET /api/auth/me  -> data user yang sedang login (untuk cek sesi di frontend)
 router.get("/me", authenticate, (req, res) => {
   res.json({ success: true, data: { user: req.user } });
 });
 
-// POST /api/auth/logout
 router.post("/logout", authenticate, (req, res) => {
   res.json({ success: true, message: "Logout berhasil" });
 });

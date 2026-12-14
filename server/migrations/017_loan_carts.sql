@@ -5,7 +5,6 @@ CREATE TABLE loan_carts (
   UNIQUE (cart_id, borrower_id)
 );
 
--- Pengajuan lama tetap dapat diproses dengan ID barang pengajuan yang sama.
 ALTER TABLE loan_requests
   ADD COLUMN cart_id INTEGER,
   ADD CONSTRAINT loan_requests_cart_borrower_fk FOREIGN KEY (cart_id, borrower_id)

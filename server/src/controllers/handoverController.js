@@ -1,13 +1,5 @@
-/**
- * handoverController.js — HTTP Controller untuk UC-13 (Serah Terima Peminjaman)
- */
-
 import * as handoverService from "../services/handoverService.js";
 
-/**
- * GET /api/handover/pending
- * Daftar pengajuan disetujui yang belum diserahterimakan.
- */
 export async function getPendingHandovers(req, res, next) {
   try {
     const items = await handoverService.getApprovedPendingHandover();
@@ -17,11 +9,6 @@ export async function getPendingHandovers(req, res, next) {
   }
 }
 
-/**
- * POST /api/handover/:requestId/confirm
- * Konfirmasi serah terima oleh Tendik.
- * Body: { handover_note?, late_handover? } — late_handover=true untuk jadwal yang sudah lewat
- */
 export async function confirmHandover(req, res, next) {
   try {
     const requestId   = Number(req.params.requestId);
@@ -47,11 +34,6 @@ export async function confirmHandover(req, res, next) {
   }
 }
 
-/**
- * POST /api/handover/:requestId/cancel-expired
- * Batalkan pengajuan disetujui yang waktunya sudah lewat sebelum diserahterimakan.
- * Body: { reason? }
- */
 export async function cancelExpiredHandover(req, res, next) {
   try {
     const result = await handoverService.cancelExpiredHandover({

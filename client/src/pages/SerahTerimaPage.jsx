@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
 function formatTanggal(dateStr) {
   if (!dateStr) return '-'
   try {
@@ -42,9 +41,7 @@ function escapeHtml(value) {
   })[ch])
 }
 
-// ─── Komponen Utama ───────────────────────────────────────────────────────────
 export default function SerahTerimaPage() {
-  // Deep-link dari CTA email "Proses Serah Terima" (?request_id=123)
   const [searchParams, setSearchParams] = useSearchParams()
   const targetRequestIdParam = Number(searchParams.get('request_id') || searchParams.get('requestId'))
   const [highlightId, setHighlightId] = useState(null)
@@ -58,12 +55,10 @@ export default function SerahTerimaPage() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [search, setSearch]         = useState('')
 
-  // Modal konfirmasi serah terima
   const [confirmModal, setConfirmModal] = useState({
     open: false, item: null, loading: false, note: '',
   })
 
-  // Toast
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' })
 
   const showToast = (message, type = 'success') => {
@@ -73,7 +68,6 @@ export default function SerahTerimaPage() {
 
   const refreshData = () => { setLoading(true); setRefreshKey((k) => k + 1) }
 
-  // Sorot pengajuan yang dituju dari email (sekali saja, setelah data pertama dimuat)
   const focusDeepLinkTarget = (data) => {
     const targetId = deepLinkIdRef.current
     if (!targetId) return
@@ -102,7 +96,6 @@ export default function SerahTerimaPage() {
     setSearchParams(next, { replace: true })
   }
 
-  // Fetch daftar pengajuan disetujui yang belum diserahterimakan
   useEffect(() => {
     let cancelled = false
     api('/handover/pending')
@@ -119,11 +112,9 @@ export default function SerahTerimaPage() {
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-    // focusDeepLinkTarget hanya berjalan sekali (dijaga oleh deepLinkIdRef)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey])
 
-  // Filter pencarian
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return items
@@ -135,7 +126,6 @@ export default function SerahTerimaPage() {
     )
   }, [items, search])
 
-  // Handler Konfirmasi Serah Terima
   const handleConfirmHandover = async () => {
     const item = confirmModal.item
     if (!item) return
@@ -154,7 +144,6 @@ export default function SerahTerimaPage() {
     }
   }
 
-  // Pengajuan yang waktunya sudah lewat: pilih tetap diserahkan atau dibatalkan (SweetAlert)
   const handleExpired = async (item) => {
     const { default: Swal } = await import('sweetalert2')
     const newDue = item.late_due_at ? formatDateTime(item.late_due_at) : '-'
@@ -229,7 +218,6 @@ export default function SerahTerimaPage() {
 
   return (
     <div className="space-y-6">
-      {/* Toast */}
       {toast.show && (
         <div className={`fixed bottom-5 right-5 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium shadow-lg transition-all ${
           toast.type === 'success' ? 'bg-[#14532D] text-white'
@@ -241,7 +229,6 @@ export default function SerahTerimaPage() {
         </div>
       )}
 
-      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-[#14231F]">
@@ -261,7 +248,6 @@ export default function SerahTerimaPage() {
         </button>
       </div>
 
-      {/* Kartu Statistik */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         {[
           { label: 'Total Menunggu', value: stats.total, color: 'text-[#1E3F70]', bg: 'bg-blue-50' },
@@ -276,9 +262,7 @@ export default function SerahTerimaPage() {
         ))}
       </div>
 
-      {/* Panel Utama */}
       <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
-        {/* Search + Info Banner */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200/80 pb-4">
           <h2 className="text-[14px] font-semibold text-[#14231F]">
             Daftar Pengajuan Disetujui ({filteredItems.length})
@@ -303,7 +287,6 @@ export default function SerahTerimaPage() {
           </div>
         </div>
 
-        {/* Konten */}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-16 text-[#4A5B56]">
             <Icon name="refresh" size={28} className="animate-spin text-[#1E3F70]" />
@@ -353,7 +336,6 @@ export default function SerahTerimaPage() {
                           : 'hover:bg-neutral-50/60'
                       }`}
                     >
-                      {/* Peminjam */}
                       <td className="px-3.5 py-3.5 align-top">
                         <div className="font-semibold text-[#14231F]">{item.borrower_name || 'Tanpa Nama'}</div>
                         <div className="text-[12px] text-[#71827D]">{item.borrower_email}</div>
@@ -362,14 +344,12 @@ export default function SerahTerimaPage() {
                         </div>
                       </td>
 
-                      {/* Barang */}
                       <td className="px-3.5 py-3.5 align-top">
                         <div className="font-medium text-[#14231F]">{item.item_name}</div>
                         {item.cart_id && <div className="text-[12px] text-[#71827D]">Keranjang #{item.cart_id}</div>}
                         <div className="text-[12px] text-[#71827D]">{item.category_name}</div>
                       </td>
 
-                      {/* Jadwal */}
                       <td className="px-3.5 py-3.5 align-top">
                         <div className="font-medium text-[#14231F]">
                           {formatRentang(item.planned_start_at, item.planned_end_at)}
@@ -377,7 +357,6 @@ export default function SerahTerimaPage() {
                         <div className="text-[12px] text-[#71827D]">{item.duration_days} hari</div>
                       </td>
 
-                      {/* Jatuh Tempo */}
                       <td className="px-3.5 py-3.5 align-top">
                         <div className={`font-medium ${isExpired ? 'text-red-600' : 'text-[#14231F]'}`}>
                           {item.due_at ? formatDateTime(item.due_at) : formatTanggal(String(item.planned_end_at).slice(0, 10))}
@@ -387,7 +366,6 @@ export default function SerahTerimaPage() {
                         </div>
                       </td>
 
-                      {/* Status Badge */}
                       <td className="px-3.5 py-3.5 align-top">
                         {isExpired && (
                           <span className="inline-flex items-center gap-1 rounded-[6px] border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">
@@ -420,7 +398,6 @@ export default function SerahTerimaPage() {
                         )}
                       </td>
 
-                      {/* Aksi */}
                       <td className="px-3.5 py-3.5 align-top text-right">
                         {isExpired ? (
                           <button
@@ -454,13 +431,9 @@ export default function SerahTerimaPage() {
         )}
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════ */}
-      {/* MODAL: KONFIRMASI SERAH TERIMA                                */}
-      {/* ═══════════════════════════════════════════════════════════════ */}
       {confirmModal.open && confirmModal.item && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-[16px] bg-white p-6 shadow-xl">
-            {/* Header Modal */}
             <div className="flex items-center justify-between border-b border-neutral-200/80 pb-3">
               <div className="flex items-center gap-2 text-[#1E3F70]">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100">
@@ -477,7 +450,6 @@ export default function SerahTerimaPage() {
               </button>
             </div>
 
-            {/* Ringkasan Data */}
             <div className="mt-4 space-y-2.5 rounded-[12px] bg-neutral-50 p-3.5 text-[13px]">
               {[
                 ['Peminjam', `${confirmModal.item.borrower_name} (${confirmModal.item.borrower_email})`],
@@ -495,7 +467,6 @@ export default function SerahTerimaPage() {
               ))}
             </div>
 
-            {/* Catatan Opsional */}
             <div className="mt-4">
               <label className="mb-1.5 block text-[13px] font-medium text-[#14231F]">
                 Catatan Serah Terima <span className="text-[#71827D] font-normal">(opsional)</span>
@@ -523,7 +494,6 @@ export default function SerahTerimaPage() {
               * Setelah dikonfirmasi, status barang berubah menjadi <strong>"Sedang Dipinjam"</strong> dan jatuh tempo mulai berlaku.
             </p>
 
-            {/* Aksi Modal */}
             <div className="mt-5 flex justify-end gap-2.5">
               <button
                 type="button"

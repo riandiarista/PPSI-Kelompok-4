@@ -1,12 +1,3 @@
-// Membuat akun Tendik awal.
-//   npm run seed:dev
-// Aman dijalankan berulang: akun yang emailnya sudah ada tidak diubah
-// (password yang sudah diganti lewat aplikasi tidak akan ditimpa).
-//
-// Development : password default "password123".
-// Production  : dijalankan otomatis saat Render start. Password WAJIB diisi lewat
-//               env SEED_TENDIK_PASSWORD (min. 8 karakter); kalau kosong, seed dilewati.
-// Opsional    : SEED_TENDIK_EMAIL dan SEED_TENDIK_NAME untuk mengganti email/nama akun.
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import pg from "pg";

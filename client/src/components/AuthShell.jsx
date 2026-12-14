@@ -1,6 +1,5 @@
 import croppedIcon from '../assets/cropped-icon.png'
 
-/** Kerangka halaman publik sederhana (lupa / reset kata sandi). */
 export default function AuthShell({ title, subtitle, children }) {
   return (
     <div className="min-h-screen w-full bg-surface font-sans flex flex-col items-center justify-center p-6 selection:bg-gold selection:text-navy">

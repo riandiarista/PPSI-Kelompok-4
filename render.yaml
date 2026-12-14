@@ -1,5 +1,3 @@
-# Blueprint Render untuk backend Enventory (Render > New > Blueprint).
-# Nilai bertanda sync: false diisi manual di dashboard Render.
 services:
   - type: web
     name: enventory-api
@@ -8,8 +6,6 @@ services:
     region: singapore
     rootDir: server
     buildCommand: npm ci
-    # Paket free tidak punya pre-deploy command, jadi migration + akun Tendik awal dijalankan
-    # sebelum server start. Gagal seed tidak menghentikan server.
     startCommand: npm run migrate && (npm run seed:dev || true) && npm start
     healthCheckPath: /api/health
     envVars:
@@ -27,15 +23,12 @@ services:
         sync: false
       - key: JWT_EXPIRES_IN
         value: 8h
-      # Alamat frontend: dipakai untuk link di email notifikasi & CORS
       - key: CLIENT_URL
         value: https://ppsi-kelompok-4.vercel.app
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: AUTO_APPROVE_GOOGLE
         value: "false"
-      # Render free memblokir port SMTP: email production dikirim lewat web app
-      # Google Apps Script di akun Gmail pengirim.
       - key: GAS_MAIL_URL
         sync: false
       - key: GAS_MAIL_SECRET

@@ -4,11 +4,9 @@ import { useAuth } from '../auth/authContext'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
-// Harus sama dengan server/src/constants/loanRules.js
 const MAX_DURATION_DAYS = 7
 const MAX_ADVANCE_DAYS = 30
 
-// "YYYY-MM-DD" hari ini dalam WIB
 function todayWib() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
 }
@@ -19,7 +17,6 @@ function addDays(dateStr, days) {
   return d.toISOString().slice(0, 10)
 }
 
-// Rentang dari server [mulai, selesai) -> "20 – 21 Nov 2026"
 function formatRentang(start, end) {
   const fmt = (d) =>
     new Intl.DateTimeFormat('id-ID', {
@@ -33,7 +30,6 @@ function formatRentang(start, end) {
   return fmt(s) === fmt(last) ? fmt(s) : `${fmt(s)} – ${fmt(last)}`
 }
 
-// Pemetaan badge status operasional inventaris
 const STATUS_CONFIG = {
   available: {
     label: 'Tersedia',
@@ -60,23 +56,20 @@ const STATUS_CONFIG = {
 export default function KatalogBarangPage() {
   const { user } = useAuth()
 
-  // State Data Aktual Database
   const [catalog, setCatalog] = useState({ items: [], version: -1, error: '' })
   const [refreshKey, setRefreshKey] = useState(0)
   const { items } = catalog
   const loading = catalog.version !== refreshKey
   const fetchError = loading ? '' : catalog.error
 
-  // State Filter & Pencarian
   const [search, setSearch] = useState('')
-  const [activeFilter, setActiveFilter] = useState('all') // 'all' | 'available' | 'borrowed' | 'maintenance'
-  const [activeCategory, setActiveCategory] = useState('all') // 'all' | nama kategori
+  const [activeFilter, setActiveFilter] = useState('all')
+  const [activeCategory, setActiveCategory] = useState('all')
   const [cart, setCart] = useState([])
   const [purpose, setPurpose] = useState('')
   const cartCardRef = useRef(null)
   const [cartMaxHeight, setCartMaxHeight] = useState(null)
 
-  // Tinggi keranjang mengikuti ruang layar yang tersisa supaya tombol kirim selalu terlihat
   useEffect(() => {
     const el = cartCardRef.current
     if (!el) return undefined
@@ -108,11 +101,9 @@ export default function KatalogBarangPage() {
   const [formError, setFormError] = useState('')
   const [submittedCart, setSubmittedCart] = useState(null)
 
-  // State Cek Ketersediaan & Bentrok Jadwal
   const [availabilityVersion, setAvailabilityVersion] = useState(0)
 
-  // Status periode reward: peminjaman hanya dibuka saat ada periode aktif dari Kadep
-  const [periodStatus, setPeriodStatus] = useState(null) // null = belum dimuat
+  const [periodStatus, setPeriodStatus] = useState(null)
   const [periodVersion, setPeriodVersion] = useState(0)
   const loansOpen = periodStatus?.loans_open !== false
 
@@ -123,7 +114,6 @@ export default function KatalogBarangPage() {
         if (!cancelled) setPeriodStatus(res.data)
       })
       .catch(() => {
-        // Gagal memuat status: biarkan server yang menolak saat pengajuan dikirim
         if (!cancelled) setPeriodStatus(null)
       })
     return () => {
@@ -131,7 +121,6 @@ export default function KatalogBarangPage() {
     }
   }, [periodVersion, refreshKey])
 
-  // 1. Ambil data inventaris aktual langsung dari API backend / database PostgreSQL
   useEffect(() => {
     let cancelled = false
 
@@ -186,7 +175,6 @@ export default function KatalogBarangPage() {
     setCart((current) => current.filter((item) => item.item_id !== itemId))
   }
 
-  // Daftar kategori unik (beserta jumlah barang) dari data inventaris
   const categories = useMemo(() => {
     const map = new Map()
     for (const it of items) {
@@ -198,13 +186,11 @@ export default function KatalogBarangPage() {
       .sort((a, b) => a.name.localeCompare(b.name, 'id'))
   }, [items])
 
-  // Barang dalam kategori terpilih (dasar untuk hitungan status & filter)
   const categoryItems = useMemo(() => {
     if (activeCategory === 'all') return items
     return items.filter((it) => (it.category_name || 'Tanpa kategori') === activeCategory)
   }, [items, activeCategory])
 
-  // Hitung jumlah item per status operasional dalam kategori terpilih
   const counts = useMemo(() => {
     return {
       all: categoryItems.length,
@@ -214,7 +200,6 @@ export default function KatalogBarangPage() {
     }
   }, [categoryItems])
 
-  // Filter daftar item berdasarkan kategori, kata kunci pencarian, dan status pill
   const filteredItems = useMemo(() => {
     return categoryItems.filter((item) => {
       const matchSearch =
@@ -231,7 +216,6 @@ export default function KatalogBarangPage() {
     })
   }, [categoryItems, search, activeFilter])
 
-  // 3. Handle pengiriman formulir pengajuan peminjaman ke backend
   const handleSubmitLoan = async (e) => {
     e.preventDefault()
     setFormError('')
@@ -253,7 +237,6 @@ export default function KatalogBarangPage() {
     setSubmitting(true)
 
     try {
-      // Kirim pengajuan ke endpoint resmi backend POST /api/loans/request
       const res = await api('/loans/request', {
         method: 'POST',
         body: {
@@ -278,7 +261,6 @@ export default function KatalogBarangPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header Halaman: Judul, Subjudul & Pencarian */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-[26px] font-extrabold tracking-[-0.01em] text-[#14231F] sm:text-[30px] sm:leading-[38px]">
@@ -292,7 +274,6 @@ export default function KatalogBarangPage() {
           </a>
         </div>
 
-        {/* Input Cari Nama Barang */}
         <div className="w-full sm:w-[260px] lg:w-[280px]">
           <label htmlFor="search-input" className="mb-1.5 block text-[13px] font-medium text-[#14231F]">
             Cari nama barang
@@ -320,7 +301,6 @@ export default function KatalogBarangPage() {
         </div>
       </div>
 
-      {/* Filter Status Pills Berdasarkan Data Aktual Database */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -372,7 +352,6 @@ export default function KatalogBarangPage() {
           </button>
         )}
 
-        {/* Filter Kategori */}
         <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
           <label htmlFor="category-filter" className="shrink-0 text-[13px] font-medium text-[#14231F]">
             Kategori
@@ -393,7 +372,6 @@ export default function KatalogBarangPage() {
         </div>
       </div>
 
-      {/* Peminjaman belum dibuka: tidak ada periode reward aktif */}
       {!loansOpen && (
         <div role="status" className="flex items-start gap-3 rounded-[12px] border border-[#FFE8B8] bg-[#FFF6E5] p-4 text-[#855302]">
           <Icon name="clock" size={20} className="mt-0.5 shrink-0" />
@@ -407,16 +385,13 @@ export default function KatalogBarangPage() {
         </div>
       )}
 
-      {/* Notifikasi Error Fetch */}
       {fetchError && (
         <div className="rounded-[10px] border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
           {fetchError}
         </div>
       )}
 
-      {/* Konten Utama: 2 Kolom (Katalog Grid di Kiri + Form Pengajuan di Kanan) */}
       <div className="flex flex-col items-start gap-6 lg:flex-row">
-        {/* Kolom Kiri: Grid Kartu Barang */}
         <div className="min-w-0 flex-1 w-full">
           {loading ? (
             <div className="flex items-center justify-center gap-2 rounded-[14px] border border-neutral-200 bg-white py-20 text-[13.5px] text-[#4A5B56] shadow-sm">
@@ -459,7 +434,6 @@ export default function KatalogBarangPage() {
                     }`}
                   >
                     <div>
-                      {/* Foto Barang */}
                       {item.image_url ? (
                         <div className="mb-3.5 h-32 w-full overflow-hidden rounded-[10px] bg-neutral-100 border border-neutral-200/60 flex items-center justify-center">
                           <img
@@ -482,17 +456,14 @@ export default function KatalogBarangPage() {
                         </div>
                       )}
 
-                      {/* Nama Barang */}
                       <h3 className="line-clamp-1 text-[15px] font-bold text-[#14231F]">
                         {item.item_name}
                       </h3>
 
-                      {/* Kategori dan Kondisi */}
                       <p className="mt-0.5 text-[12px] text-[#4A5B56]">
                         {item.category_name} · {item.item_condition_label || 'Kondisi baik'}
                       </p>
 
-                      {/* Baris Status Ketersediaan & Stok */}
                       <div className="mt-2.5 mb-3.5 flex items-center justify-between">
                         <span
                           className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusInfo.badgeClass}`}
@@ -507,7 +478,6 @@ export default function KatalogBarangPage() {
                       </div>
                     </div>
 
-                    {/* Tombol Aksi per Kartu */}
                     <div>
                       <button
                         type="button"

@@ -10,7 +10,6 @@ ALTER TABLE reward_awards
   ADD COLUMN winner_points INTEGER,
   ADD COLUMN winner_level VARCHAR(30);
 
--- Pertahankan skor penghargaan yang sudah ditampilkan sebelum reset pertama.
 UPDATE reward_awards ra
    SET winner_name = u.full_name,
        winner_points = COALESCE(ug.point_balance, 0),

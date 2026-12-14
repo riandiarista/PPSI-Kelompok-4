@@ -8,7 +8,6 @@ const __dirname = path.dirname(__filename);
 const uploadDir = path.join(__dirname, "..", "..", "uploads", "items");
 const avatarUploadDir = path.join(__dirname, "..", "..", "uploads", "avatars");
 
-// Pastikan direktori tujuan upload tersedia
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
@@ -16,7 +15,6 @@ if (!fs.existsSync(avatarUploadDir)) {
   fs.mkdirSync(avatarUploadDir, { recursive: true });
 }
 
-// Konfigurasi penyimpanan disk multer
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, uploadDir);
@@ -28,7 +26,6 @@ const storage = multer.diskStorage({
   },
 });
 
-// Filter jenis file gambar (JPG, JPEG, PNG, WEBP)
 const fileFilter = (req, file, cb) => {
   const allowedExtensions = [".jpg", ".jpeg", ".png", ".webp"];
   const allowedMimes = ["image/jpeg", "image/png", "image/webp"];
@@ -45,18 +42,14 @@ const fileFilter = (req, file, cb) => {
   }
 };
 
-// Batas ukuran maksimal file 5MB
 const upload = multer({
   storage,
   fileFilter,
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5 MB
+    fileSize: 5 * 1024 * 1024,
   },
 });
 
-/**
- * Middleware wrapper untuk menangkap error multer secara rapi dan mengembalikan JSON HTTP 400
- */
 export function handleUploadSingle(fieldName = "image") {
   const multerMiddleware = upload.single(fieldName);
 
@@ -84,7 +77,6 @@ export function handleUploadSingle(fieldName = "image") {
   };
 }
 
-// Konfigurasi upload foto profil (avatar) ke server/uploads/avatars
 const avatarStorage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, avatarUploadDir);
@@ -101,13 +93,10 @@ const uploadAvatar = multer({
   storage: avatarStorage,
   fileFilter,
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5 MB
+    fileSize: 5 * 1024 * 1024,
   },
 });
 
-/**
- * Middleware upload satu file foto profil dengan penanganan error JSON HTTP 400.
- */
 export function handleUploadAvatar(fieldName = "avatar") {
   const multerMiddleware = uploadAvatar.single(fieldName);
 
@@ -138,7 +127,6 @@ export function handleUploadAvatar(fieldName = "avatar") {
 export { avatarUploadDir };
 export default upload;
 
-// Konfigurasi upload file Excel untuk impor inventaris (disimpan di memori, tidak ke disk)
 const uploadExcel = multer({
   storage: multer.memoryStorage(),
   fileFilter: (req, file, cb) => {
@@ -152,13 +140,10 @@ const uploadExcel = multer({
     }
   },
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5 MB
+    fileSize: 5 * 1024 * 1024,
   },
 });
 
-/**
- * Middleware upload satu file Excel (.xlsx) dengan penanganan error JSON HTTP 400.
- */
 export function handleUploadExcel(fieldName = "file") {
   const multerMiddleware = uploadExcel.single(fieldName);
 

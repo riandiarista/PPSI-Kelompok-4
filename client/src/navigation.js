@@ -1,7 +1,5 @@
 import { ROLES } from './auth/authContext'
 
-// Menu sidebar per role. Rute halaman dibuat otomatis dari daftar ini (lihat App.jsx).
-// Item pertama tiap role = halaman yang dibuka setelah login.
 export const MENUS = {
   [ROLES.PEMINJAM]: [
     { path: '/peminjam/katalog', label: 'Katalog barang', icon: 'grid' },

@@ -1,5 +1,3 @@
--- Alur peminjaman: pengajuan -> persetujuan -> serah terima -> pengembalian
-
 CREATE TABLE loan_requests (
   request_id        SERIAL PRIMARY KEY,
   borrower_id       INTEGER NOT NULL REFERENCES users(user_id),
@@ -13,7 +11,6 @@ CREATE TABLE loan_requests (
     CHECK (request_status IN ('pending', 'approved', 'rejected', 'cancelled', 'completed')),
   CHECK (planned_end_at > planned_start_at),
 
-  -- Satu barang tidak boleh punya dua pengajuan 'approved' dengan rentang waktu yang beririsan
   CONSTRAINT no_overlap_approved_loans
     EXCLUDE USING gist (
       item_id WITH =,
@@ -33,7 +30,6 @@ CREATE TABLE approval_decisions (
   decision     VARCHAR(20) NOT NULL CHECK (decision IN ('approved', 'rejected')),
   reason       TEXT,
   decided_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  -- Alasan wajib diisi kalau pengajuan ditolak
   CHECK (decision = 'approved' OR reason IS NOT NULL)
 );
 

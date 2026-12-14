@@ -6,7 +6,6 @@ import { api } from '../lib/api'
 export default function KelolaAkunPage() {
   const { user: currentUser } = useAuth()
 
-  // State data utama
   const [users, setUsers] = useState([])
   const [roles, setRoles] = useState([])
   const [stats, setStats] = useState({ total: 0, pending: 0, approved: 0, rejected: 0 })
@@ -14,20 +13,17 @@ export default function KelolaAkunPage() {
   const [error, setError] = useState('')
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' })
 
-  // State filter & search
-  const [activeTab, setActiveTab] = useState('all') // 'all' | 'pending' | 'approved' | 'rejected'
+  const [activeTab, setActiveTab] = useState('all')
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [providerFilter, setProviderFilter] = useState('all')
   const [refreshKey, setRefreshKey] = useState(0)
 
-  // Trigger refresh data
   const refreshUsers = () => {
     setLoading(true)
     setRefreshKey((k) => k + 1)
   }
 
-  // State Modals
   const [showAddModal, setShowAddModal] = useState(false)
   const [detailUser, setDetailUser] = useState(null)
   const [acceptModal, setAcceptModal] = useState({ open: false, user: null, role: ROLES.PEMINJAM, loading: false })
@@ -37,7 +33,6 @@ export default function KelolaAkunPage() {
   const [freezeModal, setFreezeModal] = useState({ open: false, user: null, until: '', reason: '', loading: false, error: '' })
   const [unfreezingId, setUnfreezingId] = useState(null)
 
-  // State Form Tambah Akun
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
@@ -52,7 +47,6 @@ export default function KelolaAkunPage() {
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState('')
 
-  // Tampilkan toast notifikasi sesaat
   const showToast = (message, type = 'success') => {
     setToast({ show: true, message, type })
     setTimeout(() => {
@@ -60,7 +54,6 @@ export default function KelolaAkunPage() {
     }, 4500)
   }
 
-  // Fetch daftar role dari database
   useEffect(() => {
     api('/admin/roles')
       .then((res) => {
@@ -71,7 +64,6 @@ export default function KelolaAkunPage() {
       })
   }, [])
 
-  // Fetch daftar pengguna dengan parameter filter
   useEffect(() => {
     let cancelled = false
     const queryParams = new URLSearchParams()
@@ -101,13 +93,11 @@ export default function KelolaAkunPage() {
     }
   }, [search, roleFilter, providerFilter, activeTab, refreshKey])
 
-  // Handle submit search
   const handleSearchSubmit = (e) => {
     e.preventDefault()
     refreshUsers()
   }
 
-  // Fungsi generate password acak aman
   const generateRandomPassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*'
     let pwd = 'En#'
@@ -127,7 +117,6 @@ export default function KelolaAkunPage() {
     }
   }
 
-  // Submit Tambah Akun
   const handleAddUser = async (e) => {
     e.preventDefault()
     setFormError('')
@@ -158,7 +147,6 @@ export default function KelolaAkunPage() {
     }
   }
 
-  // Aksi Menyetujui Akun (Accept)
   const handleConfirmAccept = async () => {
     if (!acceptModal.user) return
     setAcceptModal((prev) => ({ ...prev, loading: true }))
@@ -180,7 +168,6 @@ export default function KelolaAkunPage() {
     }
   }
 
-  // Aksi Menolak Akun (Decline)
   const handleConfirmDecline = async () => {
     if (!declineModal.user) return
     setDeclineModal((prev) => ({ ...prev, loading: true }))
@@ -199,7 +186,6 @@ export default function KelolaAkunPage() {
     }
   }
 
-  // Aksi Hapus Akun Pengguna oleh Tendik
   const handleConfirmDelete = async () => {
     if (!deleteModal.user) return
     setDeleteModal((prev) => ({ ...prev, loading: true }))
@@ -223,7 +209,6 @@ export default function KelolaAkunPage() {
     }
   }
 
-  // Aksi Toggle Aktif / Nonaktif
   const handleToggleActive = async (targetUser) => {
     if (targetUser.user_id === currentUser.user_id) {
       showToast('Anda tidak dapat menonaktifkan akun sendiri', 'danger')
@@ -246,7 +231,6 @@ export default function KelolaAkunPage() {
     }
   }
 
-  // Aksi Ubah Role akun (#47)
   const openRoleModal = (targetUser) => {
     const firstOther = (roles.length ? roles.map((r) => r.role_name) : Object.values(ROLES)).find(
       (r) => r !== targetUser.role
@@ -273,7 +257,6 @@ export default function KelolaAkunPage() {
     }
   }
 
-  // Aksi Freeze / Penonaktifan Sementara (#48)
   const openFreezeModal = (targetUser) => {
     setFreezeModal({
       open: true,
@@ -326,7 +309,6 @@ export default function KelolaAkunPage() {
   const canManage = (u) =>
     currentUser?.role === ROLES.TENDIK && !isSelf(u) && u.registration_status === 'approved'
 
-  // Format tanggal ramah pengguna (WIB)
   const formatDate = (dateStr) => {
     if (!dateStr) return '-'
     const d = new Date(dateStr)
@@ -338,7 +320,6 @@ export default function KelolaAkunPage() {
 
   return (
     <div className="flex flex-col gap-6 w-full min-w-0 pb-12">
-      {/* Toast Notification */}
       {toast.show && (
         <div
           role="status"
@@ -355,7 +336,6 @@ export default function KelolaAkunPage() {
         </div>
       )}
 
-      {/* Header Halaman */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-[26px] font-extrabold leading-[32px] tracking-[-0.01em] text-dark sm:text-[30px] sm:leading-[38px]">
@@ -379,7 +359,6 @@ export default function KelolaAkunPage() {
         </button>
       </div>
 
-      {/* Tab Navigasi Status */}
       <div className="flex flex-wrap gap-2 border-b border-border-subtle/40 pb-2">
         {[
           { key: 'all', label: 'Semua Akun', count: stats.total },
@@ -414,7 +393,6 @@ export default function KelolaAkunPage() {
         ))}
       </div>
 
-      {/* Toolbar Pencarian & Filter */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-white p-3 sm:p-4 rounded-[12px] border border-border-subtle/50 shadow-2xs">
         <form onSubmit={handleSearchSubmit} className="relative flex-1">
           <input
@@ -430,7 +408,6 @@ export default function KelolaAkunPage() {
         </form>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Filter Role */}
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
@@ -442,7 +419,6 @@ export default function KelolaAkunPage() {
             <option value={ROLES.KADEP}>Kadep</option>
           </select>
 
-          {/* Filter Provider */}
           <select
             value={providerFilter}
             onChange={(e) => setProviderFilter(e.target.value)}
@@ -469,7 +445,6 @@ export default function KelolaAkunPage() {
         </div>
       </div>
 
-      {/* Tabel Data Akun Pengguna */}
       <div className="w-full min-w-0 overflow-hidden rounded-[14px] border border-border-subtle/60 bg-white shadow-xs">
         {loading ? (
           <div className="flex items-center justify-center py-20 text-[14px] text-muted">
@@ -530,7 +505,6 @@ export default function KelolaAkunPage() {
                         isPending ? 'bg-amber-50/35 hover:bg-amber-50/60' : ''
                       }`}
                     >
-                      {/* Kolom Pengguna */}
                       <td className="px-3.5 py-3 min-w-[200px] max-w-[240px] xl:max-w-[320px] 2xl:max-w-[440px]">
                         <div className="flex items-center gap-2.5 min-w-0">
                           {u.avatar_url ? (
@@ -570,7 +544,6 @@ export default function KelolaAkunPage() {
                         </div>
                       </td>
 
-                      {/* Kolom Role */}
                       <td className="px-3 py-3 whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           <span
@@ -601,7 +574,6 @@ export default function KelolaAkunPage() {
                         </div>
                       </td>
 
-                      {/* Kolom Sumber Auth & Tanggal Daftar */}
                       <td className="px-3 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-1.5 text-[12.5px]">
                           {u.auth_provider === 'google' ? (
@@ -618,7 +590,6 @@ export default function KelolaAkunPage() {
                         </div>
                       </td>
 
-                      {/* Kolom Status Persetujuan */}
                       <td className="px-3 py-3 whitespace-nowrap">
                         {isPending && (
                           <span
@@ -649,7 +620,6 @@ export default function KelolaAkunPage() {
                         )}
                       </td>
 
-                      {/* Kolom Status Keaktifan */}
                       <td className="px-3 py-3 whitespace-nowrap">
                         {isPending ? (
                           <span className="text-[12.5px] text-muted italic">-</span>
@@ -693,7 +663,6 @@ export default function KelolaAkunPage() {
                         )}
                       </td>
 
-                      {/* Kolom Aksi */}
                       <td className="px-3.5 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           {isPending ? (
@@ -738,7 +707,6 @@ export default function KelolaAkunPage() {
                             </button>
                           )}
 
-                          {/* Tombol Hapus Akun (khusus Tendik, disembunyikan untuk akun sendiri) */}
                           {currentUser?.role === ROLES.TENDIK && !isSelf && (
                             <button
                               type="button"
@@ -764,7 +732,6 @@ export default function KelolaAkunPage() {
         )}
       </div>
 
-      {/* MODAL 1: Tambah Akun Pengguna oleh Tendik */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] max-w-[500px] w-full p-6 shadow-xl flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
@@ -950,7 +917,6 @@ export default function KelolaAkunPage() {
         </div>
       )}
 
-      {/* MODAL 2: Konfirmasi Persetujuan (Accept) */}
       {acceptModal.open && acceptModal.user && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] max-w-[460px] w-full p-6 shadow-xl flex flex-col gap-4">
@@ -1041,7 +1007,6 @@ export default function KelolaAkunPage() {
         </div>
       )}
 
-      {/* MODAL 3: Konfirmasi Penolakan (Decline) */}
       {declineModal.open && declineModal.user && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] max-w-[460px] w-full p-6 shadow-xl flex flex-col gap-4">
@@ -1091,7 +1056,6 @@ export default function KelolaAkunPage() {
         </div>
       )}
 
-      {/* MODAL 4: Detail Informasi Akun */}
       {detailUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] max-w-[520px] w-full p-6 shadow-xl flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
@@ -1298,7 +1262,6 @@ export default function KelolaAkunPage() {
           </div>
         </div>
       )}
-      {/* MODAL 5: Konfirmasi Hapus Akun Pengguna oleh Tendik */}
       {deleteModal.open && deleteModal.user && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] max-w-[480px] w-full p-6 shadow-xl flex flex-col gap-5">
@@ -1322,7 +1285,6 @@ export default function KelolaAkunPage() {
               </button>
             </div>
 
-            {/* Identitas Akun Target */}
             <div className="p-3.5 bg-surface rounded-[10px] border border-border-subtle/50 text-[13px] space-y-2">
               <div className="flex justify-between">
                 <span className="text-muted">Nama Pengguna:</span>
@@ -1344,7 +1306,6 @@ export default function KelolaAkunPage() {
               </div>
             </div>
 
-            {/* Peringatan & Aturan Bisnis */}
             <div className="p-3 bg-red-50/80 rounded-[10px] border border-red-200 flex items-start gap-2.5 text-[12px] text-red-900 leading-[18px]">
               <Icon name="alert-circle" size={18} className="text-danger shrink-0 mt-0.5" />
               <div>
@@ -1352,7 +1313,6 @@ export default function KelolaAkunPage() {
               </div>
             </div>
 
-            {/* Tombol Aksi */}
             <div className="flex items-center justify-end gap-3 pt-2 border-t border-border-subtle/40">
               <button
                 type="button"
@@ -1385,7 +1345,6 @@ export default function KelolaAkunPage() {
         </div>
       )}
 
-      {/* MODAL 6: Ubah Role Akun (#47) */}
       {roleModal.open && roleModal.user && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] max-w-[460px] w-full p-6 shadow-xl flex flex-col gap-4">
@@ -1462,7 +1421,6 @@ export default function KelolaAkunPage() {
         </div>
       )}
 
-      {/* MODAL 7: Bekukan Akun Sementara (#48) */}
       {freezeModal.open && freezeModal.user && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] max-w-[480px] w-full p-6 shadow-xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
@@ -1599,7 +1557,6 @@ function addDays(date, days) {
   return d
 }
 
-// Format Date ke nilai input datetime-local (waktu lokal browser)
 function toLocalInput(date) {
   const pad = (n) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`

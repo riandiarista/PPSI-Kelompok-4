@@ -1,5 +1,3 @@
-
-
 import db from "../config/db.js";
 import { DEFAULT_POINT_RULES, DEFAULT_DISCIPLINE_LEVELS } from "../constants/pointRules.js";
 import { getPointSettings } from "./pointSettingsService.js";
@@ -12,9 +10,6 @@ function httpError(status, message, extra = {}) {
   return err;
 }
 
-// ─── Konstanta Gamifikasi ──────────────────────────────────────────────────
-// Nilai BAWAAN. Nilai yang berlaku diambil dari tabel point_settings lewat
-// getPointSettings() dan diteruskan ke fungsi-fungsi di bawah.
 export const POINT_RULES = DEFAULT_POINT_RULES;
 export const DISCIPLINE_LEVELS = DEFAULT_DISCIPLINE_LEVELS;
 
@@ -43,21 +38,12 @@ export function getItemStatusAfterReturn(returnCondition) {
   return statusByCondition[returnCondition];
 }
 
-/**
- * Menghitung delta poin dan keterangan berdasarkan keterlambatan & kondisi.
- *
- * @param {object} opts
- * @param {number}  opts.lateDays         - jumlah hari terlambat (>= 0)
- * @param {string}  opts.returnCondition  - 'good' | 'minor_damage' | 'major_damage'
- * @returns {{ delta: number, breakdown: object }}
- */
 export function calculatePointDelta({ lateDays, returnCondition, rules = POINT_RULES }) {
   const days = Math.max(0, Math.floor(lateDays));
   let conditionPoints = 0;
   let latePoints = 0;
   let majorDamagePenalty = 0;
 
-  // Poin kondisi (hanya berlaku jika tepat waktu; jika terlambat kondisi masih dihitung)
   if (returnCondition === "good") {
     conditionPoints = days === 0 ? rules.ON_TIME_GOOD : 0;
   } else if (returnCondition === "minor_damage") {
@@ -67,7 +53,6 @@ export function calculatePointDelta({ lateDays, returnCondition, rules = POINT_R
     majorDamagePenalty = rules.MAJOR_DAMAGE_PENALTY;
   }
 
-  // Penalti keterlambatan
   latePoints = days > 0 ? rules.LATE_PER_DAY * days : 0;
 
   const delta = conditionPoints + latePoints + majorDamagePenalty;
@@ -84,10 +69,6 @@ export function calculatePointDelta({ lateDays, returnCondition, rules = POINT_R
   };
 }
 
-/**
- * Mengambil daftar barang yang sedang dipinjam (siap dikembalikan).
- * Menampilkan transaction_status 'borrowed' (termasuk yang overdue).
- */
 export async function getActiveLoanTransactions({ now = new Date() } = {}) {
   const { rows } = await db.query(
     `SELECT
@@ -138,10 +119,6 @@ export async function getActiveLoanTransactions({ now = new Date() } = {}) {
   });
 }
 
-/**
- * Pratinjau perubahan poin sebelum konfirmasi pengembalian.
- * Tidak menyimpan apa pun ke DB.
- */
 export async function previewReturnPoints({ loanId, returnedAt, returnCondition }) {
   const id = Number(loanId);
   if (!Number.isInteger(id) || id <= 0) throw httpError(400, "ID transaksi tidak valid");
@@ -174,7 +151,7 @@ export async function previewReturnPoints({ loanId, returnedAt, returnCondition 
 
   const currentBalance = tx.current_points;
   const newBalance     = Math.max(0, currentBalance + delta);
-  const actualDelta    = newBalance - currentBalance; // Bisa lebih kecil dari delta karena floor 0
+  const actualDelta    = newBalance - currentBalance;
 
   return {
     loan_id:          id,
@@ -190,17 +167,6 @@ export async function previewReturnPoints({ loanId, returnedAt, returnCondition 
   };
 }
 
-/**
- * Memproses pengembalian barang (UC-14).
- *
- * @param {object} opts
- * @param {number} opts.loanId          - ID loan_transaction
- * @param {number} opts.tendikId        - user_id Tendik yang mengkonfirmasi
- * @param {string} opts.returnCondition - 'good' | 'minor_damage' | 'major_damage'
- * @param {string} [opts.notes]         - catatan kondisi
- * @param {string} [opts.returnedAt]    - ISO timestamp waktu pengembalian (default: now)
- * @param {object} [opts.now]           - timestamp referensi
- */
 export async function confirmReturn({
   loanId,
   tendikId,
@@ -230,7 +196,6 @@ export async function confirmReturn({
   try {
     await client.query("BEGIN");
 
-    // Kunci baris loan_transaction + item
     const { rows: txRows } = await client.query(
       `SELECT
          lt.loan_id,
@@ -260,15 +225,12 @@ export async function confirmReturn({
       );
     }
 
-    // Hitung keterlambatan
     const lateDays = calculateLateDays(tx.due_at, returnTime);
     const itemStatus = getItemStatusAfterReturn(returnCondition);
 
-    // Hitung poin
     const settings = await getPointSettings(client);
     const { delta: rawDelta, breakdown } = calculatePointDelta({ lateDays, returnCondition, rules: settings.rules });
 
-    // Ambil / buat baris gamifikasi (upsert)
     const { rows: gamRows } = await client.query(
       `INSERT INTO user_gamifications (user_id, point_balance, discipline_level)
        VALUES ($1, 0, 'beginner')
@@ -281,7 +243,6 @@ export async function confirmReturn({
     const actualDelta    = newBalance - currentBalance;
     const newLevel       = calculateLevel(newBalance, settings.levels);
 
-    // 1. Catat return_inspections
     const { rows: inspRows } = await client.query(
       `INSERT INTO return_inspections
          (loan_id, confirmed_by, returned_at, return_condition, notes, late_days)
@@ -291,13 +252,11 @@ export async function confirmReturn({
     );
     const inspection = inspRows[0];
 
-    // 2. Ubah transaction_status → 'returned'
     await client.query(
       `UPDATE loan_transactions SET transaction_status = 'returned' WHERE loan_id = $1`,
       [id]
     );
 
-    // 3. Simpan kondisi fisik dan status operasional barang sesuai hasil inspeksi.
     await client.query(
       `UPDATE items
           SET item_condition = $1,
@@ -306,7 +265,6 @@ export async function confirmReturn({
       [returnCondition, itemStatus, tx.item_id]
     );
 
-    // 4. Perbarui user_gamifications (hanya jika delta ≠ 0)
     if (actualDelta !== 0) {
       await client.query(
         `UPDATE user_gamifications
@@ -316,7 +274,6 @@ export async function confirmReturn({
         [newBalance, newLevel, tx.borrower_id]
       );
     } else {
-      // Tetap update level jika berubah (misalnya upsert baru saja dibuat)
       await client.query(
         `UPDATE user_gamifications
             SET discipline_level = $1
@@ -325,14 +282,13 @@ export async function confirmReturn({
       );
     }
 
-    // 5. Catat point_transaction (hanya jika ada perubahan poin)
     let pointTxId = null;
     if (actualDelta !== 0) {
       const txType = lateDays > 0
         ? "late_penalty"
         : returnCondition === "good"
         ? "on_time_return"
-        : "on_time_return"; // minor/major juga on_time_return jika tidak terlambat
+        : "on_time_return";
 
       const { rows: ptRows } = await client.query(
         `INSERT INTO point_transactions
@@ -352,7 +308,6 @@ export async function confirmReturn({
       pointTxId = ptRows[0].point_transaction_id;
     }
 
-    // 6. Catat audit log (KF-25)
     await client.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, 'confirm_return', 'return_inspection', $2, $3)`,

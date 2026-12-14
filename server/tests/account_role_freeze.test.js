@@ -1,4 +1,3 @@
-// Pengaturan role akun (#47) dan freeze / penonaktifan sementara akun (#48)
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import app from "../src/app.js";
@@ -54,8 +53,6 @@ async function createUser(role = "Peminjam") {
 
 const inDays = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 
-// ---------- #47 Pengaturan role ----------
-
 test("#47 Tendik mengubah role Peminjam menjadi Tendik dan berlaku seketika", async () => {
   const user = await createUser("Peminjam");
   const userToken = await login(user.email, user.password);
@@ -71,7 +68,6 @@ test("#47 Tendik mengubah role Peminjam menjadi Tendik dan berlaku seketika", as
   assert.equal(res.status, 200);
   assert.equal(res.data.data.role, "Tendik");
 
-  // Token lama langsung mengikuti role baru karena authenticate membaca role dari database
   const afterChange = await req("/api/admin/users", { token: userToken });
   assert.equal(afterChange.status, 200, "Setelah jadi Tendik, akses Kelola Akun harus terbuka");
 
@@ -146,13 +142,11 @@ test("#47 Tendik menetapkan role saat menyetujui pendaftaran Google", async () =
   assert.equal(reg.status, 201);
   const userId = reg.data.data.user.user_id;
 
-  // Role pendaftar pending tidak boleh diubah lewat endpoint ubah role
   const early = await req(`/api/admin/users/${userId}/role`, {
     method: "PATCH", token: tendikToken, body: { role: "Kadep" },
   });
   assert.equal(early.status, 400);
 
-  // Pendaftar wajib melengkapi profil sebelum dapat disetujui
   const complete = await req("/api/auth/complete-profile", {
     method: "POST",
     body: { profile_token: reg.data.data.profile_token, full_name: "Staf Baru", nim: "000", jurusan: "Staf" },
@@ -169,8 +163,6 @@ test("#47 Tendik menetapkan role saat menyetujui pendaftaran Google", async () =
   assert.equal(loginRes.status, 200);
   assert.equal(loginRes.data.data.user.role, "Kadep");
 });
-
-// ---------- #48 Freeze sementara ----------
 
 test("#48 parseFreezeInput memvalidasi tanggal dan alasan", () => {
   const now = new Date("2026-12-01T00:00:00Z");
@@ -209,7 +201,6 @@ test("#48 Akun dibekukan tidak bisa login, sesi lama terputus, lalu bisa dicabut
   assert.match(loginRes.data.message, /dibekukan sementara/);
   assert.match(loginRes.data.message, /Terlambat mengembalikan barang/);
 
-  // Tampil di daftar Tendik dengan filter dibekukan
   const list = await req("/api/admin/users?frozen=true", { token: tendikToken });
   assert.ok(list.data.data.some((u) => u.user_id === user.id && u.is_frozen));
   assert.ok(list.data.stats.frozen >= 1);

@@ -1,11 +1,6 @@
 import db from "../../src/config/db.js";
 import { getActiveRewardPeriod, todayWib } from "../../src/services/loanService.js";
 
-/**
- * Pastikan ada periode reward aktif hari ini agar pengajuan peminjaman diterima.
- * Bila belum ada, buat periode sementara (mode manual agar tidak ditutup cron)
- * dan kembalikan fungsi pembersih untuk menghapusnya.
- */
 export async function ensureActivePeriod() {
   if (await getActiveRewardPeriod()) return async () => {};
 

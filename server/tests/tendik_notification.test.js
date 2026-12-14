@@ -13,9 +13,6 @@ import {
   waitForTendikNotificationQueue,
 } from "../src/services/tendikNotificationService.js";
 
-// ============================================================================
-// 1. UNIT TEST: URL Serah Terima & Template HTML Email Tendik
-// ============================================================================
 
 describe("Unit: Template Email Notifikasi Serah Terima ke Tendik", () => {
   test("buildTendikHandoverUrl menghasilkan URL halaman serah terima yang bersih", () => {
@@ -93,9 +90,6 @@ describe("Unit: Template Email Notifikasi Serah Terima ke Tendik", () => {
   });
 });
 
-// ============================================================================
-// 2. INTEGRASI: Background Job Async saat Kadep Menyetujui Pengajuan
-// ============================================================================
 
 describe("Integrasi: Notifikasi Email Serah Terima ke Tendik", () => {
   let server;
@@ -141,7 +135,6 @@ describe("Integrasi: Notifikasi Email Serah Terima ke Tendik", () => {
     return rows[0].request_id;
   }
 
-  // Tes ini mengatur sendiri daftar penerima; abaikan nilai dari .env
   const originalWhitelist = process.env.TENDIK_NOTIFICATION_EMAILS;
 
   before(async () => {

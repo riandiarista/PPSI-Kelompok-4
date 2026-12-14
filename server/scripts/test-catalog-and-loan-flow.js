@@ -6,7 +6,6 @@ import db from "../src/config/db.js";
 async function testCatalogAndLoanFlow() {
   console.log("=== PENGUJIAN INTEGRASI PENUH: KATALOG & PENGAJUAN PEMINJAMAN ===");
 
-  // 1. Ambil akun peminjam dari database
   const userRes = await db.query(
     "SELECT u.user_id, u.email, u.full_name, r.role_name FROM users u JOIN roles r ON r.role_id = u.role_id WHERE r.role_name = 'Peminjam' LIMIT 1"
   );
@@ -33,7 +32,6 @@ async function testCatalogAndLoanFlow() {
   try {
     const baseUrl = `http://127.0.0.1:${testPort}`;
 
-    // Test 1: Fetch Katalog Inventaris Aktual dari Database
     console.log("\n--- TEST 1: GET /api/inventory/items ---");
     const catalogRes = await fetch(`${baseUrl}/api/inventory/items`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -51,7 +49,6 @@ async function testCatalogAndLoanFlow() {
     }
     console.log(`Barang dipilih untuk pengujian: ${availableItem.item_name} (ID: ${availableItem.item_id}, Kategori: ${availableItem.category_name})`);
 
-    // Test 2: Validasi Input (Keperluan kosong harus ditolak)
     console.log("\n--- TEST 2: Validasi Input (Keperluan Kosong) ---");
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
     const invalidRes = await fetch(`${baseUrl}/api/loans/request`, {
@@ -74,7 +71,6 @@ async function testCatalogAndLoanFlow() {
       throw new Error("Validasi keperluan kosong gagal");
     }
 
-    // Test 3: Cek Ketersediaan Stok & Bentrok Jadwal
     console.log("\n--- TEST 3: GET /api/loans/availability ---");
     const nextWeek = new Date();
     nextWeek.setDate(nextWeek.getDate() + 5);
@@ -91,7 +87,6 @@ async function testCatalogAndLoanFlow() {
     console.log(`Ketersediaan barang: ${availData.data?.available}`);
     console.log(`Rentang jadwal:`, availData.data?.period);
 
-    // Test 4: Kirim Pengajuan Peminjaman Valid
     console.log("\n--- TEST 4: POST /api/loans/request (Kirim Pengajuan) ---");
     const submitRes = await fetch(`${baseUrl}/api/loans/request`, {
       method: "POST",
@@ -114,7 +109,6 @@ async function testCatalogAndLoanFlow() {
       throw new Error("Pengajuan peminjaman gagal disimpan");
     }
 
-    // Test 5: Verifikasi Langsung ke Database PostgreSQL
     console.log("\n--- TEST 5: Verifikasi Integritas Database PostgreSQL ---");
     const dbCheck = await db.query(
       `SELECT lr.request_id, lr.borrower_id, lr.item_id, i.item_name, lr.purpose,
@@ -126,7 +120,6 @@ async function testCatalogAndLoanFlow() {
     );
     console.log("Data aktual dari tabel loan_requests:", dbCheck.rows[0]);
 
-    // Test 6: Verifikasi Audit Log Tercatat di Database
     const auditCheck = await db.query(
       `SELECT audit_id, action_type, entity_type, entity_id, details, occurred_at
          FROM audit_logs
@@ -135,7 +128,6 @@ async function testCatalogAndLoanFlow() {
     );
     console.log("Data aktual dari tabel audit_logs:", auditCheck.rows[0]);
 
-    // Test 7: Cek Deteksi Bentrok Jadwal Duplikat
     console.log("\n--- TEST 7: Deteksi Bentrok Pengajuan Beririsan (409) ---");
     const duplicateRes = await fetch(`${baseUrl}/api/loans/request`, {
       method: "POST",

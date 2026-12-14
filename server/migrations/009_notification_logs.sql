@@ -1,5 +1,3 @@
--- Log pengiriman notifikasi (pengingat jatuh tempo, dll.)
-
 CREATE TABLE notification_logs (
   notification_id   SERIAL PRIMARY KEY,
   loan_id           INTEGER NOT NULL REFERENCES loan_transactions(loan_id) ON DELETE CASCADE,

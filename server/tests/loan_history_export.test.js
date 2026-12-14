@@ -68,7 +68,6 @@ describe("Integrasi: GET /api/loans/history/export", () => {
       tokens[role] = (await res.json()).data.token;
     }
 
-    // Gunakan data khusus untuk kedua endpoint agar perubahan dari pengujian lain tidak ikut terhitung.
     const { rows: [category] } = await db.query(
       "INSERT INTO item_categories (category_name) VALUES ($1) RETURNING category_id",
       [itemName]

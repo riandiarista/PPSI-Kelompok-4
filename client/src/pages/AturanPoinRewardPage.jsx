@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
-// Format tanggal "2026-11-20" -> "20 Nov 2026"
 function formatTanggal(dateStr) {
   if (!dateStr) return '-'
   try {
@@ -57,7 +56,6 @@ export default function AturanPoinRewardPage() {
 
   const [refreshKey, setRefreshKey] = useState(0)
 
-  // Muat ulang semua data (dipanggil setelah simpan / tombol Segarkan)
   const loadAll = useCallback(() => {
     setLoading(true)
     setError('')
@@ -91,7 +89,6 @@ export default function AturanPoinRewardPage() {
         </div>
       )}
 
-      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-[#14231F]">Aturan Poin &amp; Reward</h1>
@@ -105,7 +102,6 @@ export default function AturanPoinRewardPage() {
         </button>
       </div>
 
-      {/* Tab */}
       <div className="flex flex-wrap gap-2 border-b border-neutral-200/80">
         {TABS.map((t) => (
           <button
@@ -142,9 +138,7 @@ export default function AturanPoinRewardPage() {
   )
 }
 
-// ─── Tab: Aturan poin & level ───────────────────────────────────────────────
 
-// Draft form dari data server: semua nilai disimpan sebagai string agar input bebas diketik
 function toDraft(rules) {
   return {
     point_rules: Object.fromEntries(rules.point_rules.map((r) => [r.key, String(r.points)])),
@@ -156,7 +150,6 @@ function toInt(v) {
   return /^-?\d+$/.test(String(v).trim()) ? Number(v) : NaN
 }
 
-// Validasi sisi klien (server tetap memvalidasi ulang)
 function validateDraft(draft, rules) {
   const errors = {}
   for (const r of rules.point_rules) {
@@ -177,7 +170,7 @@ function validateDraft(draft, rules) {
 }
 
 function AturanTab({ rules, onChanged, showToast }) {
-  const [draft, setDraft] = useState(null) // null = mode lihat
+  const [draft, setDraft] = useState(null)
   const [confirming, setConfirming] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -186,13 +179,11 @@ function AturanTab({ rules, onChanged, showToast }) {
   const errors = editing ? validateDraft(draft, rules) : {}
   const hasErrors = Object.keys(errors).length > 0
 
-  // Nilai yang ditampilkan: draft saat mengedit, data server saat melihat
   const pointOf = (key) => (editing ? toInt(draft.point_rules[key]) : rules.point_rules.find((r) => r.key === key)?.points)
   const levelMins = rules.levels.map((l) =>
     l.key === 'beginner' ? 0 : editing ? toInt(draft.levels[l.key]) : l.min
   )
 
-  // Daftar perubahan untuk dialog konfirmasi
   const changes = editing
     ? [
         ...rules.point_rules
@@ -229,7 +220,6 @@ function AturanTab({ rules, onChanged, showToast }) {
 
   return (
     <div className="space-y-6">
-      {/* Bilah aksi */}
       <div className="flex flex-col gap-3 rounded-[14px] border border-neutral-200/80 bg-white px-4 py-3 shadow-xs sm:flex-row sm:items-center sm:justify-between">
         <p className="text-[12.5px] text-[#4A5B56]">
           {editing
@@ -262,7 +252,6 @@ function AturanTab({ rules, onChanged, showToast }) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Poin pengembalian */}
         <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
           <h2 className="text-[14px] font-semibold text-[#14231F]">Perhitungan poin pengembalian</h2>
           <p className="mt-1 text-[12.5px] text-[#4A5B56]">
@@ -305,7 +294,6 @@ function AturanTab({ rules, onChanged, showToast }) {
           </div>
         </div>
 
-        {/* Level */}
         <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
           <h2 className="text-[14px] font-semibold text-[#14231F]">Level kedisiplinan</h2>
           <p className="mt-1 text-[12.5px] text-[#4A5B56]">
@@ -396,10 +384,9 @@ function AturanTab({ rules, onChanged, showToast }) {
   )
 }
 
-// ─── Tab: Jenis reward ──────────────────────────────────────────────────────
 
 function RewardTab({ rewards, onChanged, showToast }) {
-  const [form, setForm] = useState(null) // { reward_id?, reward_name, description }
+  const [form, setForm] = useState(null)
   const [saving, setSaving] = useState(false)
 
   async function save(e) {
@@ -509,14 +496,12 @@ function RewardTab({ rewards, onChanged, showToast }) {
   )
 }
 
-// ─── Tab: Periode & pemenang ────────────────────────────────────────────────
 
 function PeriodeTab({ periods, rewards, refreshKey, onChanged, showToast }) {
   const [form, setForm] = useState(null)
   const [saving, setSaving] = useState(false)
   const [selectedId, setSelectedId] = useState(periods[0]?.period_id ?? null)
 
-  // Jika periode terpilih tidak ada (mis. data baru dimuat), pakai periode teratas
   const selected = periods.find((p) => p.period_id === selectedId) || periods[0] || null
 
   async function save(e) {
@@ -549,7 +534,6 @@ function PeriodeTab({ periods, rewards, refreshKey, onChanged, showToast }) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
-      {/* Daftar periode */}
       <div className="rounded-[16px] border border-neutral-200/80 bg-white p-4 shadow-xs">
         <div className="flex items-center justify-between gap-2 pb-3">
           <h2 className="text-[14px] font-semibold text-[#14231F]">Periode</h2>
@@ -597,7 +581,6 @@ function PeriodeTab({ periods, rewards, refreshKey, onChanged, showToast }) {
         )}
       </div>
 
-      {/* Detail periode */}
       {selected ? (
         <PeriodDetail
           key={`${selected.period_id}-${selected.started_at}-${selected.ended_at}-${selected.is_active}`}
@@ -685,7 +668,7 @@ function PeriodeTab({ periods, rewards, refreshKey, onChanged, showToast }) {
 
 function PeriodDetail({ period, rewards, refreshKey, onEdit, onChanged, showToast }) {
   const [result, setResult] = useState(null)
-  const [award, setAward] = useState(null) // { user_id, full_name, reward_id, note }
+  const [award, setAward] = useState(null)
   const [saving, setSaving] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const loaded = result?.refreshKey === refreshKey ? result : null
@@ -765,7 +748,6 @@ function PeriodDetail({ period, rewards, refreshKey, onEdit, onChanged, showToas
 
   return (
     <div className="space-y-6">
-      {/* Ringkasan periode + pemenang */}
       <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200/80 pb-4">
           <div>
@@ -841,7 +823,6 @@ function PeriodDetail({ period, rewards, refreshKey, onEdit, onChanged, showToas
         )}
       </div>
 
-      {/* Papan peringkat */}
       <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
         <h3 className="text-[14px] font-semibold text-[#14231F]">Papan peringkat periode</h3>
         <p className="mt-0.5 text-[12.5px] text-[#4A5B56]">
@@ -1079,7 +1060,6 @@ function DeletePeriodDialog({ period, canDelete, onClose, onChanged, showToast }
   )
 }
 
-// ─── Komponen kecil ─────────────────────────────────────────────────────────
 
 function Modal({ title, onClose, children }) {
   return (

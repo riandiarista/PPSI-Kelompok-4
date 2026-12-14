@@ -14,9 +14,6 @@ import {
 } from "../src/services/borrowerNotificationService.js";
 import { waitForTendikNotificationQueue } from "../src/services/tendikNotificationService.js";
 
-// ============================================================================
-// 1. UNIT TEST: URL Status & Template HTML Email Peminjam
-// ============================================================================
 
 describe("Unit: Template Email Persetujuan ke Peminjam", () => {
   test("buildBorrowerStatusUrl menghasilkan URL halaman status peminjam", () => {
@@ -36,7 +33,7 @@ describe("Unit: Template Email Persetujuan ke Peminjam", () => {
       categoryName: "Elektronik",
       purpose: "Seminar <uji coba>",
       plannedStartAt: new Date("2026-12-07T00:00:00+07:00"),
-      plannedEndAt: new Date("2026-12-10T00:00:00+07:00"), // 7 - 9 Des
+      plannedEndAt: new Date("2026-12-10T00:00:00+07:00"),
       durationDays: 3,
       statusUrl: "http://localhost:5173/peminjam/status?request_id=105",
     });
@@ -70,9 +67,6 @@ describe("Unit: Template Email Persetujuan ke Peminjam", () => {
   });
 });
 
-// ============================================================================
-// 2. INTEGRASI: Email ke Peminjam saat Kadep Menyetujui Pengajuan
-// ============================================================================
 
 describe("Integrasi: Notifikasi Email Persetujuan ke Peminjam", () => {
   let server;

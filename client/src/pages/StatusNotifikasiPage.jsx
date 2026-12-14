@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { api } from '../lib/api'
 
-// Format "YYYY-MM-DD" ke "20 Nov 2026"
 function formatTanggal(dateStr) {
   if (!dateStr) return '-'
   try {
@@ -19,7 +18,6 @@ function formatTanggal(dateStr) {
   }
 }
 
-// Format rentang [mulai, selesai) -> "20 – 21 Nov 2026"
 function formatRentang(start, end) {
   if (!start || !end) return '-'
   try {
@@ -39,7 +37,6 @@ function formatRentang(start, end) {
   }
 }
 
-// Format waktu lengkap WIB
 function formatDateTime(isoStr) {
   if (!isoStr) return '-'
   try {
@@ -58,7 +55,6 @@ function formatDateTime(isoStr) {
   }
 }
 
-// Format waktu relatif (e.g. "5 menit lalu", "2 jam lalu", "Kemarin")
 function timeAgo(dateStr) {
   if (!dateStr) return ''
   const diffSec = Math.floor((new Date().getTime() - new Date(dateStr).getTime()) / 1000)
@@ -112,14 +108,11 @@ const STATUS_BADGE = {
 }
 
 export default function StatusNotifikasiPage() {
-  // Tab level atas: 'loans' (Status Peminjaman) atau 'notifications' (Notifikasi)
   const [mainTab, setMainTab] = useState('loans')
 
-  // Sub-filter tab peminjaman
-  const [subTab, setSubTab] = useState('all') // all | pending | approved | borrowed | returned | rejected
+  const [subTab, setSubTab] = useState('all')
   const [search, setSearch] = useState('')
 
-  // State data peminjaman
   const [loans, setLoans] = useState([])
   const [counts, setCounts] = useState({
     all: 0,
@@ -132,11 +125,9 @@ export default function StatusNotifikasiPage() {
   })
   const [loadingLoans, setLoadingLoans] = useState(true)
 
-  // State data notifikasi
   const [notifications, setNotifications] = useState([])
   const [loadingNotifs, setLoadingNotifs] = useState(true)
 
-  // State dialog & aksi
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' })
   const [selectedLoan, setSelectedLoan] = useState(null)
   const [cancelModal, setCancelModal] = useState({ open: false, item: null, loading: false })
@@ -148,7 +139,6 @@ export default function StatusNotifikasiPage() {
     }, 4500)
   }
 
-  // Deep-link dari CTA email "Lihat Status Peminjaman" (?request_id=123)
   const [searchParams, setSearchParams] = useSearchParams()
   const cartFilter = searchParams.get('cart_id')
   const deepLinkIdRef = useRef(Number(searchParams.get('request_id') || searchParams.get('requestId')) || null)
@@ -171,7 +161,6 @@ export default function StatusNotifikasiPage() {
     setSearchParams(next, { replace: true })
   }
 
-  // Ambil data peminjaman milik peminjam
   const fetchLoans = async () => {
     setLoadingLoans(true)
     try {
@@ -190,7 +179,6 @@ export default function StatusNotifikasiPage() {
     }
   }
 
-  // Ambil data notifikasi milik peminjam
   const fetchNotifications = async () => {
     setLoadingNotifs(true)
     try {
@@ -209,7 +197,6 @@ export default function StatusNotifikasiPage() {
     fetchLoans()
   }, [subTab, search, cartFilter])
 
-  // Muat notifikasi sejak awal agar badge angka langsung tampil sebelum tab Notifikasi & Pengingat ditekan
   useEffect(() => {
     fetchNotifications()
   }, [])
@@ -220,7 +207,6 @@ export default function StatusNotifikasiPage() {
     }
   }, [mainTab])
 
-  // Batalkan pengajuan peminjaman yang masih pending
   const handleCancelRequest = async () => {
     if (!cancelModal.item) return
     setCancelModal((prev) => ({ ...prev, loading: true }))
@@ -236,7 +222,6 @@ export default function StatusNotifikasiPage() {
     }
   }
 
-  // Hitung jumlah notifikasi belum dibaca / total
   const notifCount = notifications.length
   const loanGroups = new Map()
   for (const loan of loans) {
@@ -247,7 +232,6 @@ export default function StatusNotifikasiPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Toast Notifikasi */}
       {toast.show && (
         <div
           className={`fixed right-6 top-6 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium shadow-lg transition-all ${
@@ -261,7 +245,6 @@ export default function StatusNotifikasiPage() {
         </div>
       )}
 
-      {/* Header Halaman */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-[26px] font-extrabold leading-[32px] tracking-[-0.01em] text-dark sm:text-[30px] sm:leading-[38px]">
@@ -285,7 +268,6 @@ export default function StatusNotifikasiPage() {
         </button>
       </div>
 
-      {/* Navigasi Tab Utama */}
       <div className="flex border-b border-border-subtle">
         <button
           onClick={() => setMainTab('loans')}
@@ -330,12 +312,9 @@ export default function StatusNotifikasiPage() {
         </button>
       </div>
 
-      {/* KONTEN TAB 1: STATUS PEMINJAMAN */}
       {mainTab === 'loans' && (
         <div className="flex flex-col gap-5">
-          {/* Filter Sub-tab & Search Bar */}
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            {/* Pill Filters */}
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { key: 'all', label: 'Semua', count: counts.all },
@@ -367,7 +346,6 @@ export default function StatusNotifikasiPage() {
               ))}
             </div>
 
-            {/* Pencarian */}
             <div className="relative w-full sm:w-72">
               <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400">
                 <Icon name="search" size={16} />
@@ -395,7 +373,6 @@ export default function StatusNotifikasiPage() {
             </div>
           )}
 
-          {/* List Card Peminjaman */}
           {loadingLoans ? (
             <div className="flex min-h-[220px] items-center justify-center rounded-[14px] border border-border-subtle bg-white text-[14px] text-muted">
               <Icon name="refresh" size={18} className="mr-2 animate-spin text-[#1E3F70]" />
@@ -434,7 +411,6 @@ export default function StatusNotifikasiPage() {
                         className="flex flex-col justify-between gap-4 rounded-[14px] border border-border-subtle bg-white p-5 shadow-sm transition hover:border-neutral-300 sm:flex-row sm:items-center"
                       >
                         <div className="flex flex-1 flex-col gap-2">
-                          {/* Baris Nama & Status */}
                           <div className="flex flex-wrap items-center gap-2.5">
                             <h3 className="text-[16px] font-bold text-dark">{loan.item_name}</h3>
                             <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-[11.5px] font-medium text-neutral-600">
@@ -448,7 +424,6 @@ export default function StatusNotifikasiPage() {
                             </span>
                           </div>
 
-                          {/* Detail Waktu & Keperluan */}
                           <div className="grid grid-cols-1 gap-1 text-[13px] text-muted sm:grid-cols-2 sm:gap-x-4">
                             <div className="flex items-center gap-1.5">
                               <Icon name="calendar" size={14} className="text-neutral-400" />
@@ -473,7 +448,6 @@ export default function StatusNotifikasiPage() {
                             </p>
                           )}
 
-                          {/* Kotak Catatan Kontekstual */}
                           {loan.current_status === 'approved' && (
                             <div className="mt-2 flex items-start gap-2.5 rounded-[10px] bg-[#EFF6FF] p-3 text-[12.5px] text-[#1E40AF]">
                               <Icon name="check-circle" size={17} className="mt-0.5 shrink-0 text-[#2563EB]" />
@@ -516,7 +490,6 @@ export default function StatusNotifikasiPage() {
                           )}
                         </div>
 
-                        {/* Tombol Aksi */}
                         <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:items-end">
                           <button
                             onClick={() => setSelectedLoan(loan)}
@@ -545,7 +518,6 @@ export default function StatusNotifikasiPage() {
         </div>
       )}
 
-      {/* KONTEN TAB 2: NOTIFIKASI & PENGINGAT */}
       {mainTab === 'notifications' && (
         <div className="flex flex-col gap-4">
           <div className="rounded-[12px] bg-[#F6F7F5] p-4 text-[13px] text-muted">
@@ -627,11 +599,9 @@ export default function StatusNotifikasiPage() {
         </div>
       )}
 
-      {/* MODAL DETAIL ALUR PEMINJAMAN */}
       {selectedLoan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-[16px] bg-white shadow-xl">
-            {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-border-subtle px-6 py-4">
               <div>
                 <h3 className="text-[16px] font-bold text-dark">Rincian Alur Peminjaman</h3>
@@ -647,9 +617,7 @@ export default function StatusNotifikasiPage() {
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="flex-1 overflow-y-auto p-6">
-              {/* Info Barang */}
               <div className="mb-5 rounded-[12px] bg-[#F6F7F5] p-4 text-[13px]">
                 <div className="flex justify-between py-1 border-b border-neutral-200/60">
                   <span className="text-muted">Barang:</span>
@@ -671,17 +639,14 @@ export default function StatusNotifikasiPage() {
                 </div>
               </div>
 
-              {/* Timeline Alur */}
               <h4 className="mb-3 text-[13.5px] font-bold text-dark">Tahapan Proses:</h4>
               <div className="relative flex flex-col gap-4 border-l-2 border-neutral-200 pl-4 ml-2">
-                {/* Step 1: Diajukan */}
                 <div className="relative">
                   <span className="absolute -left-[23px] top-1 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-600" />
                   <p className="text-[13px] font-bold text-dark">1. Pengajuan Diajukan</p>
                   <p className="text-[12px] text-muted">{formatDateTime(selectedLoan.submitted_at)}</p>
                 </div>
 
-                {/* Step 2: Keputusan Kadep */}
                 <div className="relative">
                   <span
                     className={`absolute -left-[23px] top-1 h-3.5 w-3.5 rounded-full border-2 border-white ${
@@ -712,7 +677,6 @@ export default function StatusNotifikasiPage() {
                   )}
                 </div>
 
-                {/* Step 3: Serah Terima Tendik */}
                 <div className="relative">
                   <span
                     className={`absolute -left-[23px] top-1 h-3.5 w-3.5 rounded-full border-2 border-white ${
@@ -739,7 +703,6 @@ export default function StatusNotifikasiPage() {
                   )}
                 </div>
 
-                {/* Step 4: Pengembalian */}
                 <div className="relative">
                   <span
                     className={`absolute -left-[23px] top-1 h-3.5 w-3.5 rounded-full border-2 border-white ${
@@ -770,7 +733,6 @@ export default function StatusNotifikasiPage() {
               </div>
             </div>
 
-            {/* Modal Footer */}
             <div className="border-t border-border-subtle bg-neutral-50 px-6 py-3 text-right">
               <button
                 onClick={() => setSelectedLoan(null)}
@@ -783,7 +745,6 @@ export default function StatusNotifikasiPage() {
         </div>
       )}
 
-      {/* MODAL KONFIRMASI PEMBATALAN */}
       {cancelModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-[16px] bg-white p-6 shadow-xl">

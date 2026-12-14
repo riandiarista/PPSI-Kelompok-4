@@ -1,11 +1,3 @@
-/**
- * reminderService.js — Pengingat email jatuh tempo peminjaman (H-1).
- *
- * Mengirimkan email pengingat otomatis kepada peminjam pada H-1 sebelum
- * tanggal jatuh tempo pengembalian barang (loan_transactions.due_at)
- * dalam zona waktu WIB (Asia/Jakarta).
- */
-
 import db from "../config/db.js";
 import { POINT_RULES } from "./returnService.js";
 import { getPointSettings } from "./pointSettingsService.js";
@@ -13,20 +5,13 @@ import { sendEmail } from "./emailService.js";
 import cron from "node-cron";
 
 export const NOTIFICATION_TYPE_DUE_H_MINUS_1 = "due_h_minus_1";
-export const NOTIFICATION_TYPE_DUE_H_MINUS_2 = "due_h_minus_2"; // Alias untuk kompatibilitas ke belakang
+export const NOTIFICATION_TYPE_DUE_H_MINUS_2 = "due_h_minus_2";
 export const REMINDER_ADVISORY_LOCK_ID = 8472910;
 
-/**
- * Mengubah objek Date atau string tanggal menjadi format "YYYY-MM-DD" dalam zona waktu WIB.
- */
 export function toDateStringWib(date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(date));
 }
 
-/**
- * Menghitung selisih hari kalender dalam zona waktu WIB antara due_at dan now.
- * Positif jika due_at di masa depan, 0 jika hari ini, negatif jika sudah lewat.
- */
 export function calculateDaysDiffWib(dueDate, nowDate = new Date()) {
   const dueWib = toDateStringWib(dueDate);
   const nowWib = toDateStringWib(nowDate);
@@ -35,10 +20,6 @@ export function calculateDaysDiffWib(dueDate, nowDate = new Date()) {
   return Math.round((dueUtcMs - nowUtcMs) / (24 * 60 * 60 * 1000));
 }
 
-/**
- * Format tanggal dan jam jatuh tempo dalam bahasa Indonesia dan WIB.
- * Contoh output: "Jumat, 21 Nov 2026, 14.00 WIB"
- */
 export function formatDueDateTimeWib(date) {
   const d = new Date(date);
   const dateStr = new Intl.DateTimeFormat("id-ID", {
@@ -61,10 +42,6 @@ export function formatDueDateTimeWib(date) {
   return `${dateStr}, ${timeStr} WIB`;
 }
 
-/**
- * Format frasa selisih hari jatuh tempo.
- * Contoh: "jatuh tempo dalam 2 hari", "jatuh tempo dalam 1 hari", "jatuh tempo dalam 0 hari (hari ini)".
- */
 export function formatDueTimephrase(daysDiff) {
   if (daysDiff === 0) {
     return "jatuh tempo dalam 0 hari (hari ini)";
@@ -72,10 +49,6 @@ export function formatDueTimephrase(daysDiff) {
   return `jatuh tempo dalam ${daysDiff} hari`;
 }
 
-/**
- * Membangun isi email pengingat jatuh tempo (subjek, plain text, dan HTML sederhana).
- * Fungsi murni, mudah diuji tanpa koneksi database atau SMTP.
- */
 export function buildDueReminderEmail({ borrowerName, itemName, dueAt, daysLeft, latePerDay = POINT_RULES.LATE_PER_DAY }) {
   const formattedDueAt = formatDueDateTimeWib(dueAt);
   const dueInText = formatDueTimephrase(daysLeft);
@@ -117,9 +90,6 @@ Email otomatis dari Enventory, jangan dibalas`;
   return { subject, text, html };
 }
 
-/**
- * Mencari daftar transaksi peminjaman yang menjadi target pengingat H-1 (selisih 0–1 hari WIB).
- */
 export async function getDueReminderTargets({ now = new Date(), client = db } = {}) {
   const query = `
     SELECT
@@ -164,15 +134,6 @@ export async function getDueReminderTargets({ now = new Date(), client = db } = 
     .filter((r) => r.days_diff >= 0 && r.days_diff <= 1);
 }
 
-/**
- * Menjalankan pengiriman email pengingat jatuh tempo H-1.
- * Idempotent, menggunakan pg_try_advisory_lock, mencatat notification_logs dan audit_logs.
- *
- * @param {object} opts
- * @param {Date}   [opts.now]    - Waktu acuan saat ini (default: new Date())
- * @param {object} [opts.mailer] - Transporter override untuk mock/testing
- * @param {boolean} [opts.dryRun] - Jika true, hanya mencari dan mengembalikan target tanpa kirim email/tulis DB
- */
 export async function sendDueReminders({ now = new Date(), mailer = null, dryRun = false } = {}) {
   if (dryRun) {
     const targets = await getDueReminderTargets({ now, client: db });
@@ -241,7 +202,6 @@ export async function sendDueReminders({ now = new Date(), mailer = null, dryRun
           continue;
         }
 
-        // Catat sukses ke notification_logs (upsert)
         await client.query(
           `INSERT INTO notification_logs
              (loan_id, user_id, notification_type, status, attempts, last_error, sent_at)
@@ -255,7 +215,6 @@ export async function sendDueReminders({ now = new Date(), mailer = null, dryRun
           [target.loan_id, target.borrower_id, NOTIFICATION_TYPE_DUE_H_MINUS_1]
         );
 
-        // Catat ke audit_logs (KF-25)
         await client.query(
           `INSERT INTO audit_logs
              (actor_user_id, action_type, entity_type, entity_id, details)
@@ -287,7 +246,6 @@ export async function sendDueReminders({ now = new Date(), mailer = null, dryRun
           errorMessage
         );
 
-        // Catat kegagalan ke notification_logs (upsert)
         await client.query(
           `INSERT INTO notification_logs
              (loan_id, user_id, notification_type, status, attempts, last_error, sent_at)
@@ -324,10 +282,6 @@ export async function sendDueReminders({ now = new Date(), mailer = null, dryRun
   }
 }
 
-/**
- * Memulai scheduler cron untuk pengingat jatuh tempo harian pada 08:00 WIB
- * serta menjalankan satu kali saat startup server untuk catch-up.
- */
 export function startReminderScheduler() {
   const enabled = process.env.REMINDER_ENABLED !== "false" && process.env.REMINDER_ENABLED !== "0";
   if (!enabled) {
@@ -337,12 +291,10 @@ export function startReminderScheduler() {
 
   const cronPattern = process.env.REMINDER_CRON || "0 8 * * *";
 
-  // Jalankan sekali saat startup untuk catch-up (server baru nyala)
   sendDueReminders().catch((err) => {
     console.error("Gagal menjalankan catch-up pengingat jatuh tempo saat startup:", err.message);
   });
 
-  // Jadwalkan cron reguler di zona waktu Asia/Jakarta
   const task = cron.schedule(
     cronPattern,
     async () => {

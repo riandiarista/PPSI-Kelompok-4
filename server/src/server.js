@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 import cron from "node-cron";
 import app from "./app.js";
@@ -20,7 +19,6 @@ app.listen(PORT, () => {
   console.log(`Enventory API running on http://localhost:${PORT}`);
   warnIfClientUrlMisconfigured();
   startReminderScheduler();
-  // Pemeriksaan berikutnya juga mengambil periode yang terlewat saat server berhenti.
   cron.schedule("* * * * *", finalizeRewardPeriods, { timezone: "Asia/Jakarta", noOverlap: true });
   void finalizeRewardPeriods();
 });

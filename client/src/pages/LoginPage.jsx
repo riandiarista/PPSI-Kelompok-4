@@ -28,12 +28,10 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // State untuk modal status Google OAuth
   const [pendingModal, setPendingModal] = useState({ open: false, email: '', name: '' })
   const [rejectedModal, setRejectedModal] = useState({ open: false, reason: '' })
   const [googleDevModal, setGoogleDevModal] = useState(false)
 
-  // State untuk modal lengkapi profil pendaftaran Google
   const emptyProfile = { open: false, token: '', email: '', full_name: '', nim: '', jurusan: '' }
   const [profileModal, setProfileModal] = useState(emptyProfile)
   const [profileError, setProfileError] = useState('')
@@ -41,7 +39,6 @@ export default function LoginPage() {
   const [simulatedEmail, setSimulatedEmail] = useState('mahasiswa.baru@student.unp.ac.id')
   const [simulatedName, setSimulatedName] = useState('Mahasiswa Peminjam Baru')
 
-  // State untuk modal ganti password pertama kali
   const [changePasswordModal, setChangePasswordModal] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -52,7 +49,6 @@ export default function LoginPage() {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
   const isGoogleConfigured = clientId && !clientId.includes('your-google-client-id')
 
-  // Handle respons kredensial Google
   const handleGoogleCredentialResponse = useCallback(
     async (response) => {
       if (!response?.credential) return
@@ -96,7 +92,6 @@ export default function LoginPage() {
     [loginWithGoogle, navigate]
   )
 
-  // Inisialisasi Google Identity Services (GIS) jika client ID sudah dikonfigurasi
   useEffect(() => {
     if (!isGoogleConfigured || typeof window === 'undefined') return
 
@@ -142,21 +137,17 @@ export default function LoginPage() {
   const handleGoogleClick = () => {
     setError('')
     if (isGoogleConfigured && window.google?.accounts?.id) {
-      // Buka popup pemilih akun Google
       window.google.accounts.id.prompt((notification) => {
         if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-          // Jika prompt ditolak browser, trigger klik tombol render
           const renderedBtn = googleBtnContainerRef.current?.querySelector('div[role="button"]')
           if (renderedBtn) renderedBtn.click()
         }
       })
     } else {
-      // Jika Google Client ID belum diset, buka modal bantuan konfigurasi & simulator dev
       setGoogleDevModal(true)
     }
   }
 
-  // Simulasi Google OAuth untuk lingkungan development lokal
   const handleDevGoogleLogin = async (e) => {
     e.preventDefault()
     setGoogleDevModal(false)
@@ -259,9 +250,7 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen w-full flex flex-col lg:flex-row bg-surface font-sans selection:bg-gold selection:text-navy">
-      {/* Panel Merek (Kiri) */}
       <aside className="w-full lg:w-[592px] lg:min-w-[592px] bg-navy flex flex-col justify-between p-8 sm:p-12 lg:px-[56px] lg:pt-[55px] lg:pb-[56px] min-h-[560px] lg:min-h-screen">
-        {/* Merek */}
         <div className="flex flex-row items-center gap-[14px]">
           <div className="w-[44px] h-[44px] bg-gold rounded-[10px] flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
             <img src={croppedIcon} alt="Logo UNP" className="w-[38px] h-[38px] object-contain" />
@@ -272,7 +261,6 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Pesan Utama */}
         <div className="my-10 lg:my-0 flex flex-col items-start gap-[24px] max-w-[480px]">
           <h1 className="font-extrabold text-[32px] sm:text-[38px] lg:text-[44px] leading-[40px] sm:leading-[44px] lg:leading-[50px] text-white tracking-[-0.02em]">
             Pinjam inventaris tanpa surat dan tanpa antre buku catatan.
@@ -283,7 +271,6 @@ export default function LoginPage() {
           </p>
         </div>
 
-        {/* Poin Informasi */}
         <div className="flex flex-col items-start gap-[14px] max-w-[401px]">
           {[
             'Peminjam dapat mendaftar mandiri dengan akun Google',
@@ -298,7 +285,6 @@ export default function LoginPage() {
         </div>
       </aside>
 
-      {/* Panel Form (Kanan) */}
       <main className="flex-1 bg-surface flex flex-col justify-center items-center p-6 sm:p-12 lg:p-[56px] min-h-[500px]">
         <div className="w-full max-w-[400px] flex flex-col gap-[28px]">
           <div className="flex flex-col items-start gap-[8px]">
@@ -317,7 +303,6 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* Tombol Lanjutkan dengan Google */}
           <div className="flex flex-col gap-2 w-full">
             <button
               type="button"
@@ -329,7 +314,6 @@ export default function LoginPage() {
               <span>Lanjutkan dengan Google</span>
             </button>
 
-            {/* Container tersembunyi untuk fallback render tombol GIS resmi jika diperlukan */}
             <div ref={googleBtnContainerRef} className="hidden" aria-hidden="true" />
 
             <div className="relative flex py-2 items-center">
@@ -399,7 +383,6 @@ export default function LoginPage() {
         </div>
       </main>
 
-      {/* Modal: Lengkapi Profil Pendaftaran Google */}
       {profileModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <form
@@ -484,7 +467,6 @@ export default function LoginPage() {
         </div>
       )}
 
-      {/* Modal: Pendaftaran Google Pending / Menunggu Persetujuan */}
       {pendingModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 sm:p-8 max-w-[460px] w-full shadow-xl flex flex-col items-center text-center gap-4">
@@ -515,7 +497,6 @@ export default function LoginPage() {
         </div>
       )}
 
-      {/* Modal: Pendaftaran Google Rejected / Ditolak */}
       {rejectedModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 sm:p-8 max-w-[460px] w-full shadow-xl flex flex-col items-center text-center gap-4">
@@ -545,7 +526,6 @@ export default function LoginPage() {
         </div>
       )}
 
-      {/* Modal: Bantuan Konfigurasi Google Cloud & Simulator Dev */}
       {googleDevModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 sm:p-8 max-w-[520px] w-full shadow-xl flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
@@ -620,7 +600,6 @@ export default function LoginPage() {
         </div>
       )}
 
-      {/* Modal: Wajib Ganti Password Pertama Kali */}
       {changePasswordModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-[16px] p-6 sm:p-8 max-w-[440px] w-full shadow-xl flex flex-col gap-4">

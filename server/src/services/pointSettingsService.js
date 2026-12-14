@@ -1,13 +1,3 @@
-/**
- * pointSettingsService.js — Aturan poin & ambang level yang dapat diubah Kadep.
- *
- * Nilai disimpan di tabel point_settings (migrasi 011). Bila tabel belum ada atau
- * suatu baris hilang, dipakai nilai bawaan dari constants/pointRules.js.
- *
- * Perubahan hanya berlaku untuk pengembalian berikutnya; poin yang sudah tercatat
- * tidak dihitung ulang. Perubahan ambang level langsung memperbarui level semua pengguna.
- */
-
 import db from "../config/db.js";
 import {
   DEFAULT_POINT_RULES,
@@ -21,7 +11,6 @@ function httpError(status, message) {
   return err;
 }
 
-// Definisi tiap aturan poin beserta batas nilai yang diizinkan
 export const POINT_RULE_DEFS = Object.freeze([
   { key: "ON_TIME_GOOD",         label: "Tepat waktu, kondisi baik",                 min: 0,    max: 100 },
   { key: "ON_TIME_MINOR_DAMAGE", label: "Kerusakan ringan",                          min: -100, max: 100 },
@@ -30,7 +19,6 @@ export const POINT_RULE_DEFS = Object.freeze([
   { key: "LATE_PER_DAY",         label: "Setiap hari keterlambatan",                 min: -100, max: 0, per_day: true },
 ]);
 
-// Kunci ambang level (level "beginner" selalu 0)
 const LEVEL_KEYS = Object.freeze({
   pemula:     "LEVEL_PEMULA_MIN",
   terpercaya: "LEVEL_TERPERCAYA_MIN",
@@ -38,10 +26,6 @@ const LEVEL_KEYS = Object.freeze({
 });
 const MAX_LEVEL_POINTS = 10000;
 
-/**
- * Mengubah baris point_settings menjadi { rules, levels }.
- * Fungsi murni — kunci yang tidak ada memakai nilai bawaan.
- */
 export function buildSettings(rows = []) {
   const map = new Map(rows.map((r) => [r.setting_key, Number(r.setting_value)]));
   const rules = {};
@@ -59,9 +43,6 @@ export function buildSettings(rows = []) {
   return { rules: Object.freeze(rules), levels: Object.freeze(levels), updated_at: updatedAt };
 }
 
-/**
- * Mengambil aturan yang berlaku. `client` boleh berupa pool atau client transaksi.
- */
 export async function getPointSettings(client = db) {
   try {
     const { rows } = await client.query(
@@ -69,15 +50,11 @@ export async function getPointSettings(client = db) {
     );
     return buildSettings(rows);
   } catch (err) {
-    // 42P01 = tabel belum ada (migrasi 011 belum dijalankan)
     if (err.code === "42P01") return buildSettings([]);
     throw err;
   }
 }
 
-/**
- * Info tiap level untuk ditampilkan (label, badge, warna, rentang poin).
- */
 export function describeLevels(levels) {
   return levels.map((lvl, idx) => {
     const upper = idx > 0 ? levels[idx - 1].min - 1 : null;
@@ -92,9 +69,6 @@ export function describeLevels(levels) {
   });
 }
 
-/**
- * Bentuk data untuk halaman aturan (Kadep) dan ringkasan aturan (Peminjam).
- */
 export function describeSettings(settings) {
   return {
     point_rules: POINT_RULE_DEFS.map((d) => ({ ...d, points: settings.rules[d.key] })),
@@ -110,12 +84,6 @@ function parseIntInRange(value, label, min, max) {
   return n;
 }
 
-/**
- * Validasi isi permintaan ubah aturan. Fungsi murni.
- * body: { point_rules: { ON_TIME_GOOD: 10, ... }, levels: { pemula: 30, terpercaya: 50, teladan: 70 } }
- * Semua nilai wajib dikirim.
- * @returns {Array<[string, number]>} pasangan [setting_key, nilai]
- */
 export function validateSettingsInput(body = {}) {
   const rulesIn = body.point_rules || {};
   const levelsIn = body.levels || {};
@@ -135,16 +103,12 @@ export function validateSettingsInput(body = {}) {
   return entries;
 }
 
-/**
- * Menyimpan aturan baru (Kadep), memperbarui level semua pengguna, dan mencatat audit log.
- */
 export async function updatePointSettings(actorId, body) {
   const entries = validateSettingsInput(body);
 
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    // Kunci agar dua Kadep yang menyimpan bersamaan tidak saling menimpa sebagian
     await client.query("LOCK TABLE point_settings IN SHARE ROW EXCLUSIVE MODE");
 
     const before = await getPointSettings(client);
@@ -162,7 +126,6 @@ export async function updatePointSettings(actorId, body) {
 
     const after = await getPointSettings(client);
 
-    // Perbarui level tersimpan semua pengguna sesuai ambang baru
     const { rowCount: levelChanged } = await client.query(
       `UPDATE user_gamifications
           SET discipline_level = CASE

@@ -20,7 +20,6 @@ after(async () => {
   await db.end();
 });
 
-// Helper untuk HTTP request
 async function req(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   const res = await fetch(`${baseUrl}${path}`, {
@@ -32,7 +31,6 @@ async function req(path, options = {}) {
   return { status: res.status, ok: res.ok, data };
 }
 
-// Helper untuk token login
 async function getAuthToken(email, password = "password123") {
   const res = await req("/api/auth/login", {
     method: "POST",
@@ -63,7 +61,6 @@ test("Skenario A: Tendik membuat akun pengguna langsung", async () => {
   assert.equal(createRes.data.data.registration_status, "approved");
   assert.equal(createRes.data.data.is_active, true);
 
-  // Akun langsung dapat digunakan untuk login
   const loginRes = await req("/api/auth/login", {
     method: "POST",
     body: { email: newEmail, password: "passwordAman123" },
@@ -78,7 +75,6 @@ test("Skenario B: Peminjam mendaftar menggunakan Google (status Pending)", async
   const googleEmail = `google.mhs.${Date.now()}@student.unp.ac.id`;
   const googleSub = `sub_google_${Date.now()}`;
 
-  // Gunakan dev-mock credential yang didukung di lingkungan dev
   const mockPayload = Buffer.from(
     JSON.stringify({
       sub: googleSub,
@@ -100,20 +96,17 @@ test("Skenario B: Peminjam mendaftar menggunakan Google (status Pending)", async
   assert.ok(regRes.data.data.profile_token);
   const userId = regRes.data.data.user.user_id;
 
-  // Selama profil belum lengkap, akun tidak muncul di Kelola Akun Tendik
   const tendikToken = await getAuthToken("tendik@demo.test");
   const listBefore = await req(`/api/admin/users?search=${encodeURIComponent(googleEmail)}`, {
     headers: { Authorization: `Bearer ${tendikToken}` },
   });
   assert.equal(listBefore.data.data.some((u) => u.user_id === userId), false);
 
-  // Token profil tidak boleh dipakai sebagai token login
   const misuse = await req("/api/auth/me", {
     headers: { Authorization: `Bearer ${regRes.data.data.profile_token}` },
   });
   assert.equal(misuse.status, 401);
 
-  // Lengkapi profil
   const completeRes = await req("/api/auth/complete-profile", {
     method: "POST",
     body: {
@@ -130,7 +123,6 @@ test("Skenario B: Peminjam mendaftar menggunakan Google (status Pending)", async
   });
   assert.equal(listAfter.data.data.some((u) => u.user_id === userId), true);
 
-  // Saat mencoba login ulang sebelum disetujui, harus ditolak dengan status Pending
   const retryRes = await req("/api/auth/google", {
     method: "POST",
     body: { credential: `dev-mock:${mockPayload}` },
@@ -153,14 +145,12 @@ test("Skenario C: Tendik menyetujui pendaftaran Google (Accept)", async () => {
     })
   ).toString("base64");
 
-  // 1. Mendaftar via Google
   const regRes = await req("/api/auth/google", {
     method: "POST",
     body: { credential: `dev-mock:${mockPayload}` },
   });
   const userId = regRes.data.data.user.user_id;
 
-  // Profil belum lengkap -> belum bisa disetujui
   const earlyApprove = await req(`/api/admin/users/${userId}/accept`, {
     method: "POST",
     headers: { Authorization: `Bearer ${tendikToken}` },
@@ -177,7 +167,6 @@ test("Skenario C: Tendik menyetujui pendaftaran Google (Accept)", async () => {
     },
   });
 
-  // 2. Tendik menyetujui (Accept)
   const approveRes = await req(`/api/admin/users/${userId}/accept`, {
     method: "POST",
     headers: { Authorization: `Bearer ${tendikToken}` },
@@ -188,7 +177,6 @@ test("Skenario C: Tendik menyetujui pendaftaran Google (Accept)", async () => {
   assert.ok(approveRes.data.data.approved_at);
   assert.ok(approveRes.data.data.approved_by);
 
-  // 3. Peminjam login kembali dengan Google -> sekarang berhasil masuk
   const loginRes = await req("/api/auth/google", {
     method: "POST",
     body: { credential: `dev-mock:${mockPayload}` },
@@ -212,14 +200,12 @@ test("Skenario D: Tendik menolak pendaftaran Google (Decline)", async () => {
     })
   ).toString("base64");
 
-  // 1. Mendaftar via Google
   const regRes = await req("/api/auth/google", {
     method: "POST",
     body: { credential: `dev-mock:${mockPayload}` },
   });
   const userId = regRes.data.data.user.user_id;
 
-  // 2. Tendik menolak (Decline) dengan alasan
   const declineRes = await req(`/api/admin/users/${userId}/decline`, {
     method: "POST",
     headers: { Authorization: `Bearer ${tendikToken}` },
@@ -231,7 +217,6 @@ test("Skenario D: Tendik menolak pendaftaran Google (Decline)", async () => {
   assert.equal(declineRes.data.data.rejection_reason, "Bukan mahasiswa Departemen Bahasa Inggris");
   assert.ok(declineRes.data.data.rejected_at);
 
-  // 3. Coba login kembali -> harus ditolak dan menyampaikan alasan
   const retryRes = await req("/api/auth/google", {
     method: "POST",
     body: { credential: `dev-mock:${mockPayload}` },
@@ -245,13 +230,11 @@ test("Skenario E: Keamanan dan Hak Akses", async () => {
   const peminjamToken = await getAuthToken("peminjam@demo.test");
   const tendikToken = await getAuthToken("tendik@demo.test");
 
-  // 1. Peminjam mencoba mengakses endpoint admin pengguna -> harus 403
   const forbiddenRes = await req("/api/admin/users", {
     headers: { Authorization: `Bearer ${peminjamToken}` },
   });
   assert.equal(forbiddenRes.status, 403, "Peminjam tidak boleh mengakses Kelola Akun");
 
-  // 2. Coba mendaftarkan email yang sudah ada dengan Google -> harus 409
   const dupEmail = "peminjam@demo.test";
   const dupPayload = Buffer.from(
     JSON.stringify({
@@ -267,14 +250,12 @@ test("Skenario E: Keamanan dan Hak Akses", async () => {
   });
   assert.equal(dupRes.status, 409, "Pendaftaran duplikat harus menghasilkan conflict 409");
 
-  // 3. Coba approve akun yang sudah berstatus rejected atau approved -> harus 400
   const invalidApproveRes = await req("/api/admin/users/1/accept", {
     method: "POST",
     headers: { Authorization: `Bearer ${tendikToken}` },
   });
   assert.equal(invalidApproveRes.status, 400, "Menyetujui akun non-pending harus ditolak 400");
 
-  // 4. Token Google tidak valid / kosong -> harus 400/401
   const badTokenRes = await req("/api/auth/google", {
     method: "POST",
     body: { credential: "invalid-token" },
@@ -286,7 +267,6 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   const peminjamToken = await getAuthToken("peminjam@demo.test");
   const tendikToken = await getAuthToken("tendik@demo.test");
 
-  // 1. Buat user dummy baru untuk pengujian hapus
   const testEmail = `delete.user.${Date.now()}@test.test`;
   const createRes = await req("/api/admin/users", {
     method: "POST",
@@ -301,15 +281,12 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   assert.equal(createRes.status, 201, "User uji berhasil dibuat");
   const targetUserId = createRes.data.data.user_id;
 
-  // 2. Non-Tendik (Peminjam) mencoba menghapus -> 403 Forbidden
   const forbiddenDel = await req(`/api/admin/users/${targetUserId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${peminjamToken}` },
   });
   assert.equal(forbiddenDel.status, 403, "Peminjam tidak boleh menghapus akun");
 
-  // 3. Tendik mencoba menghapus akunnya sendiri -> 400 Bad Request
-  // Dapatkan user_id tendik
   const myProfileRes = await req("/api/auth/me", {
     headers: { Authorization: `Bearer ${tendikToken}` },
   });
@@ -321,8 +298,6 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   assert.equal(selfDelRes.status, 400, "Tendik tidak boleh menghapus akun sendiri");
   assert.match(selfDelRes.data.message, /sendiri/i);
 
-  // 4. Simulasi validasi peminjaman aktif:
-  // Hubungkan loan request pending ke target user
   const { rows: itemRows } = await db.query("SELECT item_id FROM items LIMIT 1");
   const itemId = itemRows[0]?.item_id || 1;
   const now = new Date();
@@ -337,7 +312,6 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   );
   const activeLoanRequestId = loanRows[0].request_id;
 
-  // Coba hapus akun saat masih memiliki peminjaman aktif -> harus ditolak 400
   const activeLoanDelRes = await req(`/api/admin/users/${targetUserId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${tendikToken}` },
@@ -345,13 +319,11 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   assert.equal(activeLoanDelRes.status, 400, "User dengan peminjaman aktif tidak boleh dihapus");
   assert.match(activeLoanDelRes.data.message, /aktif|belum dikembalikan/i);
 
-  // Ubah status loan request menjadi 'completed' (transaksi selesai)
   await db.query(
     "UPDATE loan_requests SET request_status = 'completed' WHERE request_id = $1",
     [activeLoanRequestId]
   );
 
-  // 5. Hapus akun yang sudah punya riwayat peminjaman -> tidak dihapus, tapi dinonaktifkan
   const successDelRes = await req(`/api/admin/users/${targetUserId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${tendikToken}` },
@@ -361,15 +333,12 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   assert.equal(successDelRes.data.data.method, "deactivated");
   assert.match(successDelRes.data.message, /dinonaktifkan/i);
 
-  // 6. Verifikasi integritas:
-  // - Data riwayat peminjaman tetap ada di database
   const { rows: verifyLoan } = await db.query(
     "SELECT request_id, borrower_id FROM loan_requests WHERE request_id = $1",
     [activeLoanRequestId]
   );
   assert.equal(verifyLoan.length, 1, "Histori transaksi tetap utuh");
 
-  // - Akun tetap tampil di daftar dengan status nonaktif
   const userListRes = await req("/api/admin/users", {
     headers: { Authorization: `Bearer ${tendikToken}` },
   });
@@ -377,24 +346,20 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   assert.ok(listed, "Akun yang dinonaktifkan tetap tampil di daftar");
   assert.equal(listed.is_active, false);
 
-  // - Akun nonaktif tidak dapat login
   const loginDelRes = await req("/api/auth/login", {
     method: "POST",
     body: { email: testEmail, password: "passwordAman123" },
   });
   assert.equal(loginDelRes.status, 403, "Akun nonaktif tidak boleh bisa login");
 
-  // - Menghapus lagi akun yang sudah nonaktif -> 409
   const againRes = await req(`/api/admin/users/${targetUserId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${tendikToken}` },
   });
   assert.equal(againRes.status, 409);
 
-  // Bersihkan data uji
   await db.query("DELETE FROM loan_requests WHERE request_id = $1", [activeLoanRequestId]);
 
-  // 7. Pengujian hard-delete untuk akun tanpa riwayat sama sekali
   const cleanEmail = `clean.del.${Date.now()}@test.test`;
   const cleanUserRes = await req("/api/admin/users", {
     method: "POST",
@@ -408,7 +373,6 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   });
   const cleanUserId = cleanUserRes.data.data.user_id;
 
-  // Hapus via alias rute DELETE /api/users/:id
   const aliasDelRes = await req(`/api/users/${cleanUserId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${tendikToken}` },
@@ -416,7 +380,6 @@ test("Skenario F: Hapus Akun Pengguna oleh Tendik (UC-11)", async () => {
   assert.equal(aliasDelRes.status, 200, "Penghapusan lewat alias /api/users/:id harus sukses 200");
   assert.equal(aliasDelRes.data.data.method, "hard_delete");
 
-  // 8. Akun yang sudah login & mengubah profil, tapi belum pernah meminjam -> tetap hard delete
   const selfEmail = `self.act.${Date.now()}@test.test`;
   const selfUserRes = await req("/api/admin/users", {
     method: "POST",

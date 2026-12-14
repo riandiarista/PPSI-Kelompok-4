@@ -12,14 +12,11 @@ function formatDateTime(isoStr) {
   } catch { return isoStr }
 }
 
-// Date → nilai input datetime-local ("YYYY-MM-DDTHH:mm", 24 jam, zona waktu lokal browser).
-// Jangan pakai toISOString().slice(0, 16): itu jam UTC dan membuat input bergeser −7 jam di WIB.
 function toLocalInputValue(date) {
   const pad = (n) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-// Nilai input datetime-local (waktu lokal) → ISO UTC untuk dikirim ke server. '' / tidak valid → null.
 function localInputToIso(value) {
   if (!value) return null
   const [datePart, timePart = '00:00'] = value.split('T')
@@ -29,7 +26,6 @@ function localInputToIso(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
-// Kondisi pengembalian
 const RETURN_CONDITIONS = [
   {
     value: 'good',
@@ -57,7 +53,6 @@ const RETURN_CONDITIONS = [
   },
 ]
 
-// Label poin delta
 function PointDeltaBadge({ delta }) {
   if (delta === 0) return <span className="text-[#71827D]">0 poin (tidak berubah)</span>
   if (delta > 0)
@@ -65,7 +60,6 @@ function PointDeltaBadge({ delta }) {
   return <span className="font-semibold text-red-600">{delta} poin</span>
 }
 
-// Label level gamifikasi
 function LevelBadge({ level }) {
   const map = {
     gold:     'bg-yellow-100 text-yellow-800 border-yellow-300',
@@ -80,7 +74,6 @@ function LevelBadge({ level }) {
   )
 }
 
-// ─── Komponen Utama ───────────────────────────────────────────────────────────
 export default function PengembalianPage() {
   const [items, setItems]           = useState([])
   const [loading, setLoading]       = useState(true)
@@ -88,19 +81,17 @@ export default function PengembalianPage() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [search, setSearch]         = useState('')
 
-  // Toast
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' })
 
-  // Modal pengembalian
   const [returnModal, setReturnModal] = useState({
     open: false, item: null, loading: false,
-    condition: '',  // 'good' | 'minor_damage' | 'major_damage'
+    condition: '',
     notes: '',
-    returnedAt: '', // nilai input datetime-local, waktu lokal "YYYY-MM-DDTHH:mm" (opsional, default: now)
-    preview: null,  // data pratinjau poin
+    returnedAt: '',
+    preview: null,
     previewLoading: false,
     previewError: '',
-    confirmStep: false, // true = tampilkan ringkasan sebelum submit
+    confirmStep: false,
   })
 
   const showToast = (message, type = 'success') => {
@@ -110,7 +101,6 @@ export default function PengembalianPage() {
 
   const refreshData = () => { setLoading(true); setRefreshKey((k) => k + 1) }
 
-  // Fetch daftar barang yang sedang dipinjam
   useEffect(() => {
     let cancelled = false
     api('/handover/active')
@@ -127,7 +117,6 @@ export default function PengembalianPage() {
     return () => { cancelled = true }
   }, [refreshKey])
 
-  // Filter pencarian
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return items
@@ -139,7 +128,6 @@ export default function PengembalianPage() {
     )
   }, [items, search])
 
-  // Fetch preview poin ketika kondisi atau waktu berubah
   const fetchPreview = useCallback(async (item, condition, returnedAt) => {
     if (!item || !condition) return
     setReturnModal((prev) => ({ ...prev, previewLoading: true, preview: null, previewError: '' }))
@@ -158,7 +146,6 @@ export default function PengembalianPage() {
     }
   }, [])
 
-  // Handler saat kondisi atau waktu berubah → fetch preview
   const handleConditionChange = (condition) => {
     setReturnModal((prev) => {
       const updated = { ...prev, condition, preview: null, previewLoading: false, previewError: '' }
@@ -179,7 +166,6 @@ export default function PengembalianPage() {
     })
   }
 
-  // Submit konfirmasi pengembalian
   const handleConfirmReturn = async () => {
     const { item, condition, notes, returnedAt } = returnModal
     if (!item || !condition) return
@@ -219,7 +205,6 @@ export default function PengembalianPage() {
 
   return (
     <div className="space-y-6 font-sans">
-      {/* Toast */}
       {toast.show && (
         <div className={`fixed bottom-5 right-5 z-[60] flex items-center gap-3 rounded-[12px] px-4 py-3 text-[13.5px] font-medium shadow-lg transition-all ${
           toast.type === 'success' ? 'bg-[#14532D] text-white'
@@ -231,7 +216,6 @@ export default function PengembalianPage() {
         </div>
       )}
 
-      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-[#14231F]">
@@ -251,7 +235,6 @@ export default function PengembalianPage() {
         </button>
       </div>
 
-      {/* Kartu Statistik */}
       <div className="grid grid-cols-3 gap-4">
         {[
           { label: 'Total Dipinjam', value: stats.total, color: 'text-[#1E3F70]', bg: 'bg-blue-50' },
@@ -265,7 +248,6 @@ export default function PengembalianPage() {
         ))}
       </div>
 
-      {/* Panel Utama */}
       <div className="rounded-[16px] border border-neutral-200/80 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200/80 pb-4">
           <h2 className="text-[14px] font-semibold text-[#14231F]">
@@ -316,7 +298,6 @@ export default function PengembalianPage() {
               <tbody className="divide-y divide-neutral-100">
                 {filteredItems.map((item) => (
                   <tr key={item.loan_id} className="transition-colors hover:bg-neutral-50/60">
-                    {/* Peminjam */}
                     <td className="px-3.5 py-3.5 align-top">
                       <div className="font-semibold text-[#14231F]">{item.borrower_name || 'Tanpa Nama'}</div>
                       <div className="text-[12px] text-[#71827D]">{item.borrower_email}</div>
@@ -325,20 +306,17 @@ export default function PengembalianPage() {
                       </div>
                     </td>
 
-                    {/* Barang */}
                     <td className="px-3.5 py-3.5 align-top">
                       <div className="font-medium text-[#14231F]">{item.item_name}</div>
                       {item.cart_id && <div className="text-[12px] text-[#71827D]">Keranjang #{item.cart_id}</div>}
                       <div className="text-[12px] text-[#71827D]">{item.category_name}</div>
                     </td>
 
-                    {/* Diserahkan */}
                     <td className="px-3.5 py-3.5 align-top">
                       <div className="text-[#14231F]">{formatDateTime(item.handover_at)}</div>
                       <div className="text-[11px] text-[#71827D]">oleh {item.handover_by_name}</div>
                     </td>
 
-                    {/* Jatuh Tempo */}
                     <td className="px-3.5 py-3.5 align-top">
                       <div className={`font-medium ${item.is_overdue ? 'text-red-600' : 'text-[#14231F]'}`}>
                         {formatDateTime(item.due_at)}
@@ -350,13 +328,11 @@ export default function PengembalianPage() {
                       )}
                     </td>
 
-                    {/* Poin */}
                     <td className="px-3.5 py-3.5 align-top">
                       <div className="font-semibold text-[#14231F]">{item.current_points} poin</div>
                       <LevelBadge level={item.discipline_level} />
                     </td>
 
-                    {/* Status */}
                     <td className="px-3.5 py-3.5 align-top">
                       {item.is_overdue ? (
                         <span className="inline-flex items-center gap-1 rounded-[6px] border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">
@@ -371,7 +347,6 @@ export default function PengembalianPage() {
                       )}
                     </td>
 
-                    {/* Aksi */}
                     <td className="px-3.5 py-3.5 align-top text-right">
                       <button
                         type="button"
@@ -394,13 +369,9 @@ export default function PengembalianPage() {
         )}
       </div>
 
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* MODAL: FORM PENGEMBALIAN + PRATINJAU POIN                              */}
-      {/* ═══════════════════════════════════════════════════════════════════════ */}
       {returnModal.open && returnModal.item && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm">
           <div className="w-full max-w-xl rounded-[16px] bg-white shadow-xl">
-            {/* Header */}
             <div className="flex items-center justify-between border-b border-neutral-200/80 px-6 py-4">
               <div className="flex items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-[#1E3F70]">
@@ -418,7 +389,6 @@ export default function PengembalianPage() {
             </div>
 
             <div className="max-h-[80vh] overflow-y-auto px-6 pb-6 pt-4 space-y-5">
-              {/* Info Barang */}
               <div className="rounded-[12px] bg-neutral-50 p-3.5 text-[13px] space-y-2">
                 {[
                   ['Peminjam', `${returnModal.item.borrower_name} (${returnModal.item.borrower_email})`],
@@ -441,7 +411,6 @@ export default function PengembalianPage() {
                 )}
               </div>
 
-              {/* Waktu Pengembalian */}
               <div>
                 <label className="mb-1.5 block text-[13px] font-medium text-[#14231F]">
                   Waktu Pengembalian <span className="text-[#71827D] font-normal">(opsional, default: sekarang)</span>
@@ -474,7 +443,6 @@ export default function PengembalianPage() {
                 </div>
               </div>
 
-              {/* Pilih Kondisi */}
               <div>
                 <label className="mb-2 block text-[13px] font-medium text-[#14231F]">
                   Kondisi Barang Saat Dikembalikan <span className="text-red-500">*</span>
@@ -501,7 +469,6 @@ export default function PengembalianPage() {
                 </div>
               </div>
 
-              {/* Catatan */}
               <div>
                 <label className="mb-1.5 block text-[13px] font-medium text-[#14231F]">
                   Catatan Kondisi <span className="text-[#71827D] font-normal">(opsional)</span>
@@ -515,7 +482,6 @@ export default function PengembalianPage() {
                 />
               </div>
 
-              {/* Pratinjau Poin */}
               {(returnModal.previewLoading || returnModal.preview || returnModal.previewError) && (
                 <div className={`rounded-[12px] border p-4 text-[13px] ${
                   returnModal.previewError
@@ -591,7 +557,6 @@ export default function PengembalianPage() {
               )}
             </div>
 
-            {/* Footer Modal */}
             <div className="border-t border-neutral-200/80 px-6 py-4 flex justify-end gap-2.5">
               <button
                 type="button"

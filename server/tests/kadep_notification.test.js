@@ -15,10 +15,6 @@ import {
 import { todayWib } from "../src/services/loanService.js";
 import { ensureActivePeriod } from "./helpers/activePeriod.js";
 
-// ============================================================================
-// 1. UNIT TEST: URL Detail Approval & Template HTML Email Kadep
-// ============================================================================
-
 describe("Unit: Template Email Notifikasi Kadep", () => {
   test("buildKadepApprovalDetailUrl menghasilkan URL detail approval yang bersih", () => {
     assert.equal(
@@ -33,7 +29,7 @@ describe("Unit: Template Email Notifikasi Kadep", () => {
 
   test("template HTML bersih, responsif, dan menampilkan konten secara berurutan + CTA Tinjau Pengajuan", () => {
     const startAt = new Date("2026-12-07T00:00:00+07:00");
-    const endAt = new Date("2026-12-10T00:00:00+07:00"); // 3 hari (7 - 9 Des 2026)
+    const endAt = new Date("2026-12-10T00:00:00+07:00");
 
     const email = buildNewLoanKadepEmail({
       requestId: 105,
@@ -55,17 +51,13 @@ describe("Unit: Template Email Notifikasi Kadep", () => {
     assert.match(email.subject, /Proyektor Epson EB-X400/);
     assert.match(email.subject, /Siti Rahmawati/);
 
-    // Responsif & struktur HTML bersih
     assert.match(email.html, /<!DOCTYPE html>/i);
     assert.match(email.html, /name="viewport"/i);
     assert.match(email.html, /@media only screen and \(max-width: 620px\)/i);
 
-    // Keamanan escaping HTML
     assert.doesNotMatch(email.html, /<uji coba>/);
     assert.match(email.html, /&lt;uji coba&gt;/);
 
-    // Verifikasi urutan isi di HTML sesuai spesifikasi:
-    // Nama peminjam -> NIM -> jurusan -> detail barang -> tanggal & durasi -> poin -> CTA "Tinjau Pengajuan"
     const orderedMarkersHtml = [
       "Nama Peminjam",
       "Siti Rahmawati",
@@ -93,7 +85,6 @@ describe("Unit: Template Email Notifikasi Kadep", () => {
       lastPos = idx;
     }
 
-    // Verifikasi urutan isi di plain-text fallback
     const orderedMarkersText = [
       "Siti Rahmawati",
       "2211521007",
@@ -132,10 +123,6 @@ describe("Unit: Template Email Notifikasi Kadep", () => {
   });
 });
 
-// ============================================================================
-// 2. INTEGRASI: Background Job Async saat Pengajuan Peminjaman
-// ============================================================================
-
 describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
   let server;
   let cleanupPeriod;
@@ -169,7 +156,6 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
 
     const hash = await bcrypt.hash("password123", 10);
 
-    // 1. Buat peminjam dengan NIM, Jurusan, dan Poin
     const { rows: bRows } = await db.query(
       `INSERT INTO users (role_id, full_name, email, nim, jurusan, password_hash, registration_status, auth_provider, email_verified, is_active)
        SELECT role_id, 'Mahasiswa Pengaju Notif', $1, '2311522015', 'Sastra Inggris', $2, 'approved', 'local', TRUE, TRUE
@@ -185,7 +171,6 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
       [borrowerId]
     );
 
-    // 2. Buat 2 Kadep aktif & 1 Kadep nonaktif
     const { rows: kActiveRows } = await db.query(
       `INSERT INTO users (role_id, full_name, email, password_hash, registration_status, auth_provider, email_verified, is_active)
        SELECT role_id, 'Kadep Penguji Notif 1', $1, $2, 'approved', 'local', TRUE, TRUE
@@ -213,7 +198,6 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
     );
     inactiveKadepId = kInactiveRows[0].user_id;
 
-    // 3. Kategori & Barang
     const { rows: cRows } = await db.query(
       `INSERT INTO item_categories (category_name) VALUES ($1) RETURNING category_id`,
       [`Kategori Notif Kadep ${suffix}`]
@@ -227,7 +211,6 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
     );
     itemId = iRows[0].item_id;
 
-    // 4. Login sebagai peminjam
     const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -301,23 +284,18 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
     const requestId = body.data.request_id;
     createdRequestIds.push(requestId);
 
-    // Pastikan background job berjalan secara asynchronous (saat HTTP 201 diterima, email belum tentu selesai dikirim)
     assert.ok(elapsedMs >= 0);
 
-    // Tunggu antrean background job selesai
     await waitForKadepNotificationQueue();
 
-    // Cari email yang ditujukan ke semua Kadep aktif pengujian kita
     const targetMail = sentMessages.find((m) => m.to === activeKadepEmail);
     const targetMail2 = sentMessages.find((m) => m.to === activeKadep2Email);
     assert.ok(targetMail, "Kadep aktif 1 harus menerima email notifikasi");
     assert.ok(targetMail2, "Kadep aktif 2 juga harus menerima email notifikasi");
 
-    // Kadep nonaktif tidak boleh menerima email
     const inactiveMail = sentMessages.find((m) => m.to === inactiveKadepEmail);
     assert.equal(inactiveMail, undefined, "Kadep nonaktif tidak boleh dikirimi email");
 
-    // Validasi isi email lengkap dan CTA menuju halaman detail approval
     assert.match(targetMail.html, /Mahasiswa Pengaju Notif/);
     assert.match(targetMail.html, /2311522015/);
     assert.match(targetMail.html, /Sastra Inggris/);
@@ -327,7 +305,6 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
     assert.match(targetMail.html, new RegExp(`/kadep/antrean\\?request_id=${requestId}`));
     assert.match(targetMail.html, /Tinjau Pengajuan/);
 
-    // Cek audit log tercatat
     const { rows: auditRows } = await db.query(
       `SELECT details FROM audit_logs WHERE action_type = 'notify_kadep_new_loan' AND entity_id = $1`,
       [requestId]
@@ -355,7 +332,6 @@ describe("Integrasi: Background Job Notifikasi Email Kadep", () => {
       },
     };
 
-    // Enqueue langsung dengan retryDelayMs kecil agar cepat diuji
     const enq = enqueueNewLoanNotification(requestId, {
       mailer: flakyMailer,
       maxAttempts: 2,

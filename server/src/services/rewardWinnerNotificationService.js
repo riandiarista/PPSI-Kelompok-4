@@ -1,10 +1,3 @@
-/**
- * rewardWinnerNotificationService.js — Email ucapan selamat untuk pemenang periode reward.
- *
- * Dikirim setelah periode ditutup (otomatis oleh cron atau manual oleh Kadep) dan
- * pemenangnya tercatat di reward_awards (is_period_winner = TRUE).
- */
-
 import db from "../config/db.js";
 import { LEVEL_DISPLAY } from "../constants/pointRules.js";
 import { getTransporter, sendEmail } from "./emailService.js";
@@ -28,7 +21,6 @@ export function buildRewardPageUrl(clientBaseUrl = null) {
   return `${resolveClientBaseUrl(clientBaseUrl)}/peminjam/poin`;
 }
 
-// "2026-01-01" (DATE) -> "1 Januari 2026"
 function formatDateOnly(value) {
   if (!value) return "-";
   const str = String(value).slice(0, 10);
@@ -44,9 +36,6 @@ function formatPeriodRange(startedAt, endedAt) {
   return `${formatDateOnly(startedAt)} – ${formatDateOnly(endedAt)}`;
 }
 
-/**
- * Membangun konten email (subject, text, html) untuk pemenang periode.
- */
 export function buildRewardWinnerEmail({
   winnerName,
   periodName,
@@ -279,9 +268,6 @@ Email otomatis dari Enventory UNP. Mohon tidak membalas email ini.`;
   return { subject, text, html, rewardUrl: resolvedUrl };
 }
 
-/**
- * Data pemenang beserta statistik periodenya, berdasarkan award_id.
- */
 export async function getRewardWinnerContext(awardId, client = db) {
   const { rows } = await client.query(
     `SELECT ra.award_id, ra.period_id, ra.user_id, ra.note, ra.is_period_winner,
@@ -310,9 +296,6 @@ export async function getRewardWinnerContext(awardId, client = db) {
   return rows[0];
 }
 
-/**
- * Mengirim email ucapan selamat ke pemenang periode (langsung, tanpa antrean).
- */
 export async function sendRewardWinnerNotificationNow({ awardId, mailer = null, clientUrl = null, client = db } = {}) {
   const base = { awardId, sent: 0, failed: 0, skipped: 0 };
 
@@ -379,9 +362,6 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Menjadwalkan email pemenang secara asynchronous (non-blocking) dengan retry.
- */
 export function enqueueRewardWinnerNotification(awardId, options = {}) {
   const id = Number(awardId);
   if (!Number.isInteger(id) || id <= 0) return { queued: false, reason: "invalid_award_id" };
@@ -412,7 +392,6 @@ export function enqueueRewardWinnerNotification(awardId, options = {}) {
   return { queued: true, awardId: id };
 }
 
-/** Menunggu semua job email pemenang selesai (untuk pengujian). */
 export async function waitForRewardWinnerNotificationQueue() {
   while (activePromises.size > 0) {
     await Promise.all([...activePromises]);

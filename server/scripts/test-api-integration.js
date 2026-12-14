@@ -6,7 +6,6 @@ import db from "../src/config/db.js";
 async function run() {
   console.log("=== Menguji Integrasi API & Database ===");
 
-  // 1. Ambil user Tendik dari database
   const userRes = await db.query(
     "SELECT u.user_id, u.email, u.full_name, r.role_name AS role FROM users u JOIN roles r ON r.role_id = u.role_id WHERE r.role_name = 'Tendik' LIMIT 1"
   );
@@ -16,7 +15,6 @@ async function run() {
   const tendik = userRes.rows[0];
   console.log(`Tendik user: ${tendik.full_name} (${tendik.email})`);
 
-  // 2. Buat token JWT
   const token = jwt.sign(
     {
       user_id: tendik.user_id,
@@ -28,19 +26,16 @@ async function run() {
     { expiresIn: "1h" }
   );
 
-  // 3. Jalankan server di port sementara
   const testPort = 5099;
   const server = app.listen(testPort);
 
   try {
     const baseUrl = `http://127.0.0.1:${testPort}`;
 
-    // Test A: Health Check
     const healthRes = await fetch(`${baseUrl}/api/health`);
     const healthData = await healthRes.json();
     console.log("1. GET /api/health:", healthData.status || healthRes.status, healthData.database);
 
-    // Test B: GET /api/loans/history
     const historyRes = await fetch(`${baseUrl}/api/loans/history`, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -56,7 +51,6 @@ async function run() {
       });
     }
 
-    // Test C: GET /api/inventory/items (Laporan Inventaris)
     const invRes = await fetch(`${baseUrl}/api/inventory/items`, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -65,7 +59,6 @@ async function run() {
     console.log("   Statistik inventaris aktual:", invData.stats);
     console.log("   Total barang dalam daftar:", invData.data?.length);
 
-    // Test D: GET /api/audit-logs (Log Aktivitas)
     const auditRes = await fetch(`${baseUrl}/api/audit-logs`, {
       headers: { Authorization: `Bearer ${token}` },
     });

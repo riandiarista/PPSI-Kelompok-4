@@ -13,7 +13,6 @@ async function workbookBuffer(build) {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-// File bergaya pengadaan FBS: judul di atas, header di baris 10, tiap barang di-merge 2 baris
 async function fbsStyleBuffer(names) {
   return workbookBuffer((ws) => {
     ws.getCell("A1").value = "DAFTAR BARANG PEMBELIAN (PENGADAAN) 2026";
@@ -169,11 +168,11 @@ describe("Integrasi: Ekspor & Impor Excel Inventaris", () => {
   test("Impor: periksa dulu (dry run) tidak menyimpan, lalu simpan hanya baris valid", async () => {
     const buf = await workbookBuffer((ws) => {
       ws.getRow(1).values = ["Nama Barang *", "Kategori", "Kondisi Fisik", "Status Operasional", "Aktif di Katalog"];
-      ws.addRow([`Proyektor Excel ${suffix}`, "", "Baik", "Tersedia", "Ya"]); // kategori default
-      ws.addRow([`Speaker Excel ${suffix}`, newCategoryName, "Rusak Ringan", "Perbaikan", "Tidak"]); // kategori baru
-      ws.addRow([`Kamera Excel ${suffix}`, categoryName, "Hancur", "", ""]); // kondisi tidak valid
-      ws.addRow([`Laptop Excel ${suffix}`, categoryName, "", "Dipinjam", ""]); // status borrowed ditolak
-      ws.addRow(["", categoryName, "", "", ""]); // nama kosong
+      ws.addRow([`Proyektor Excel ${suffix}`, "", "Baik", "Tersedia", "Ya"]);
+      ws.addRow([`Speaker Excel ${suffix}`, newCategoryName, "Rusak Ringan", "Perbaikan", "Tidak"]);
+      ws.addRow([`Kamera Excel ${suffix}`, categoryName, "Hancur", "", ""]);
+      ws.addRow([`Laptop Excel ${suffix}`, categoryName, "", "Dipinjam", ""]);
+      ws.addRow(["", categoryName, "", "", ""]);
     });
 
     const dry = await postImport(buf, { default_category_id: categoryId, dry_run: true });
@@ -215,7 +214,6 @@ describe("Integrasi: Ekspor & Impor Excel Inventaris", () => {
       },
     ]);
 
-    // Impor ulang file yang sama: barang yang sudah ada dilewati
     const again = await postImport(buf, { default_category_id: categoryId, dry_run: false });
     assert.equal(again.body.data.imported, 0);
     assert.equal(again.body.data.summary.skipped, 2);
@@ -256,7 +254,6 @@ describe("Integrasi: Ekspor & Impor Excel Inventaris", () => {
     for (let r = 5; r <= ws.rowCount; r++) names.push(ws.getRow(r).getCell(3).value);
     assert.deepEqual(names.sort(), [`Kursi FBS ${suffix}`, `Meja FBS ${suffix}`, `Proyektor Excel ${suffix}`].sort());
 
-    // File ekspor bisa langsung diimpor kembali (semua dilewati karena sudah ada)
     const reimport = await postImport(Buffer.from(await (await fetch(`${baseUrl}/api/inventory/items/export?category_id=${categoryId}`, {
       headers: { Authorization: `Bearer ${tendikToken}` },
     })).arrayBuffer()), { dry_run: true });
@@ -293,7 +290,6 @@ describe("Integrasi: Ekspor & Impor Excel Inventaris", () => {
         assert.match(String(ringkasan.getCell("B5").value), /Status: Perbaikan/);
         assert.match(String(ringkasan.getCell("B5").value), new RegExp(`Pencarian: "${search}"`));
 
-        // Hanya "Speaker" (status Perbaikan) yang cocok dengan filter
         assert.equal(daftar.rowCount, 2);
         assert.equal(daftar.getRow(2).getCell(3).value, `Speaker Excel ${suffix}`);
         assert.equal(daftar.getRow(2).getCell(6).value, "Perbaikan");

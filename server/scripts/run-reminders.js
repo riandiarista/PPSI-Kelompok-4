@@ -1,6 +1,3 @@
-// Menjalankan pengecekan dan pengiriman pengingat jatuh tempo H-1 secara manual.
-//   npm run reminders:run              -> proses dan kirim email
-//   npm run reminders:run -- --dry-run -> hanya mencetak siapa yang akan dikirimi
 import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";

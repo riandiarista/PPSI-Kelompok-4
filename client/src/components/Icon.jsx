@@ -1,4 +1,3 @@
-// Ikon garis sederhana (gaya mirip Lucide) untuk sidebar, form, dan peringatan.
 const PATHS = {
   download: (
     <>

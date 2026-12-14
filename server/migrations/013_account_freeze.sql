@@ -1,7 +1,3 @@
--- Migration 013: Freeze / penonaktifan sementara akun (#48)
--- Berbeda dengan is_active (nonaktif permanen sampai diaktifkan manual),
--- akun yang dibekukan otomatis bisa login kembali setelah frozen_until terlewati.
-
 ALTER TABLE users
   ADD COLUMN IF NOT EXISTS frozen_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS frozen_until TIMESTAMPTZ,

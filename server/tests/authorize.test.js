@@ -4,7 +4,6 @@ import express from "express";
 import { authorize } from "../src/middleware/authorize.js";
 import { ROLES, ACCESS } from "../src/constants/roles.js";
 
-// Pengganti sementara authenticate (#18): role diambil dari header X-Test-Role.
 function fakeAuthenticate(req, res, next) {
   const role = req.get("X-Test-Role");
   if (role) req.user = { user_id: 1, role };

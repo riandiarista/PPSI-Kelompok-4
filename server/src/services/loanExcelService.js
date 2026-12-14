@@ -1,9 +1,3 @@
-/**
- * loanExcelService.js — Ekspor laporan Riwayat Peminjaman (pinjaman yang sudah dikembalikan)
- * ke Excel (.xlsx) untuk Tendik & Kadep. Filter sama dengan tab "Riwayat peminjaman":
- * pencarian, ketepatan waktu, kondisi pengembalian, dan pengelompokan (barang / peminjam).
- */
-
 import ExcelJS from "exceljs";
 import { getLoanHistory } from "./loanService.js";
 import { CONDITION_LABELS, styleHeaderRow, toWibExcelDate } from "./inventoryExcelService.js";
@@ -28,9 +22,6 @@ const wibStamp = (date) =>
     timeZone: "Asia/Jakarta",
   }).format(date);
 
-/**
- * Menerapkan filter & urutan yang sama dengan halaman Riwayat Peminjaman.
- */
 export function filterAndSortLoanHistory(loans, { punctuality = "all", condition = "all", groupBy = "item" } = {}) {
   const filtered = loans.filter((loan) => {
     const late = Number(loan.late_days) > 0;
@@ -64,7 +55,6 @@ export async function exportLoanHistoryToExcel(
   workbook.creator = "Enventory UNP";
   workbook.created = now;
 
-  // ---------- Sheet 1: Ringkasan ----------
   const summary = workbook.addWorksheet("Ringkasan");
   summary.columns = [{ width: 32 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 18 }];
   summary.mergeCells("A1:E1");
@@ -101,7 +91,6 @@ export async function exportLoanHistoryToExcel(
     summary.getCell(`B${r}`).alignment = { horizontal: "left" };
   });
 
-  // Rekap per barang / peminjam sesuai pengelompokan
   const groupKey = groupBy === "borrower" ? "borrower_name" : "item_name";
   const groups = new Map();
   for (const l of loans) {
@@ -129,7 +118,6 @@ export async function exportLoanHistoryToExcel(
     summary.getRow(r).values = [name, g.total, g.onTime, g.late, g.damaged];
   }
 
-  // ---------- Sheet 2: Riwayat Peminjaman ----------
   const list = workbook.addWorksheet("Riwayat Peminjaman", { views: [{ state: "frozen", ySplit: 1 }] });
   list.columns = [
     { header: "No", key: "no", width: 6 },

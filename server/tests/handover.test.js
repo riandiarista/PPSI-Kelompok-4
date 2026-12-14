@@ -219,13 +219,11 @@ test("Serah terima paling cepat H-1, ditolak bila ada jadwal lain sebelumnya, da
   const confirm = (id) => req(`/api/handover/${id}/confirm`, { method: "POST", token: tendikToken, body: {} });
 
   try {
-    // Lebih dari H-1 sebelum mulai -> ditolak
     const farId = await insertApproved("NOW() + INTERVAL '3 days'", "NOW() + INTERVAL '4 days'");
     const far = await confirm(farId);
     assert.equal(far.status, 409);
     assert.match(far.body.message, /paling cepat/i);
 
-    // H-1, tapi barang masih dijadwalkan untuk peminjaman lain sebelumnya -> ditolak
     const priorId = await insertApproved("NOW() - INTERVAL '1 hour'", "NOW() + INTERVAL '6 hours'");
     const earlyId = await insertApproved("NOW() + INTERVAL '12 hours'", "NOW() + INTERVAL '36 hours'");
     const list = await req("/api/handover/pending", { token: tendikToken });
@@ -236,14 +234,12 @@ test("Serah terima paling cepat H-1, ditolak bila ada jadwal lain sebelumnya, da
     assert.equal(blocked.status, 409);
     assert.match(blocked.body.message, /peminjaman lain/i);
 
-    // Jadwal sebelumnya batal -> H-1 boleh, jatuh tempo tidak bergeser
     await db.query("UPDATE loan_requests SET request_status = 'cancelled' WHERE request_id = $1", [priorId]);
     const early = await confirm(earlyId);
     assert.equal(early.status, 201);
     h1LoanId = early.body.data.loan_id;
     assert.equal(new Date(early.body.data.due_at).toISOString(), earlyRow.due_at);
 
-    // Batalkan pengajuan: belum lewat -> ditolak; sudah lewat -> dibatalkan
     const notYet = await req(`/api/handover/${farId}/cancel-expired`, { method: "POST", token: tendikToken, body: {} });
     assert.equal(notYet.status, 409);
 
@@ -263,14 +259,12 @@ test("Serah terima paling cepat H-1, ditolak bila ada jadwal lain sebelumnya, da
 });
 
 test("lateHandoverDueAt: durasi asli dihitung dari hari serah terima (WIB)", () => {
-  // Jadwal 3 hari (24-26 Nov), diserahkan 10 Des 09:00 WIB -> jatuh tempo 12 Des 16:00 WIB
-  const start = "2026-11-23T17:00:00Z"; // 24 Nov 00:00 WIB
-  const end = "2026-11-26T17:00:00Z";   // 27 Nov 00:00 WIB (eksklusif)
+  const start = "2026-11-23T17:00:00Z";
+  const end = "2026-11-26T17:00:00Z";
   assert.equal(
     lateHandoverDueAt(start, end, new Date("2026-12-10T02:00:00Z")).toISOString(),
     "2026-12-12T09:00:00.000Z"
   );
-  // Jadwal 1 hari, diserahkan 10 Des 17:00 WIB (lewat 16:00) -> besok 16:00 WIB
   assert.equal(
     lateHandoverDueAt("2026-11-30T17:00:00Z", "2026-12-01T17:00:00Z", new Date("2026-12-10T10:00:00Z")).toISOString(),
     "2026-12-11T09:00:00.000Z"
@@ -299,11 +293,9 @@ test("Serah terima terlambat: wajib late_handover, jatuh tempo baru, ditolak bil
   try {
     const lateId = await insertApproved("NOW() - INTERVAL '5 days'", "NOW() - INTERVAL '3 days'");
 
-    // Tanpa late_handover -> ditolak
     const plain = await req(`/api/handover/${lateId}/confirm`, { method: "POST", token: tendikToken, body: {} });
     assert.equal(plain.status, 409);
 
-    // Ada jadwal lain dalam rentang jatuh tempo baru -> ditolak
     const otherId = await insertApproved("NOW() + INTERVAL '2 hours'", "NOW() + INTERVAL '1 day'");
     const clash = await req(`/api/handover/${lateId}/confirm`, {
       method: "POST", token: tendikToken, body: { late_handover: true },
@@ -311,7 +303,6 @@ test("Serah terima terlambat: wajib late_handover, jatuh tempo baru, ditolak bil
     assert.equal(clash.status, 409);
     assert.match(clash.body.message, /peminjaman lain/i);
 
-    // Jadwal lain batal -> serah terima terlambat berhasil dengan jatuh tempo baru
     await db.query("UPDATE loan_requests SET request_status = 'cancelled' WHERE request_id = $1", [otherId]);
     const list = await req("/api/handover/pending", { token: tendikToken });
     const row = list.body.data.find((r) => r.request_id === lateId);

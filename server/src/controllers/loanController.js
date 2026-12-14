@@ -1,11 +1,7 @@
 import * as loanService from "../services/loanService.js";
 import * as loanExcelService from "../services/loanExcelService.js";
 
-/**
- * Controller modul peminjaman: validasi ketersediaan & bentrok jadwal (#24).
- */
 
-// GET /api/loans/availability?item_id=1&borrow_date=2026-11-20&duration_days=2
 export async function checkAvailability(req, res, next) {
   try {
     const result = await loanService.checkAvailability({
@@ -20,7 +16,6 @@ export async function checkAvailability(req, res, next) {
   }
 }
 
-// GET /api/loans/active-period -> periode reward yang sedang berjalan (null jika peminjaman belum dibuka)
 export async function getActivePeriod(req, res, next) {
   try {
     const period = await loanService.getActiveRewardPeriod();
@@ -33,7 +28,6 @@ export async function getActivePeriod(req, res, next) {
   }
 }
 
-// POST /api/loans/request  { purpose, items: [{ item_id, borrow_date, duration_days }] }
 export async function createLoanRequest(req, res, next) {
   try {
     const { items, item_id, purpose, borrow_date, duration_days } = req.body || {};
@@ -60,7 +54,6 @@ export async function createLoanRequest(req, res, next) {
   }
 }
 
-// GET /api/loans/queue?tab=queue|scheduled|history|all
 export async function getApprovalQueue(req, res, next) {
   try {
     const tab = String(req.query.tab || "queue").toLowerCase();
@@ -79,7 +72,6 @@ export async function getApprovalQueue(req, res, next) {
   }
 }
 
-// GET /api/loans/priority-recommendations -> rekomendasi prioritas peminjam khusus Kadep
 export async function getPriorityRecommendations(req, res, next) {
   try {
     const result = await loanService.getPriorityRecommendations({
@@ -96,7 +88,6 @@ export async function getPriorityRecommendations(req, res, next) {
   }
 }
 
-// GET /api/loans/history?search=&sort_by=returned_at&sort_order=desc
 export async function getLoanHistory(req, res, next) {
   try {
     const items = await loanService.getLoanHistory({
@@ -110,7 +101,6 @@ export async function getLoanHistory(req, res, next) {
   }
 }
 
-// GET /api/loans/late-report?month=YYYY-MM
 export async function getLateLoanReport(req, res, next) {
   try {
     const report = await loanService.getLateLoanReport({
@@ -125,7 +115,6 @@ export async function getLateLoanReport(req, res, next) {
   }
 }
 
-// POST /api/loans/:id/approve
 export async function approveLoanRequest(req, res, next) {
   try {
     const requestId = Number(req.params.id);
@@ -156,7 +145,6 @@ export async function approveLoanRequest(req, res, next) {
   }
 }
 
-// POST /api/loans/:id/reject
 export async function rejectLoanRequest(req, res, next) {
   try {
     const requestId = Number(req.params.id);
@@ -188,7 +176,6 @@ export async function rejectLoanRequest(req, res, next) {
   }
 }
 
-// POST /api/loans/:id/decision  { decision: 'approved' | 'rejected', reason }
 export async function decideLoanRequest(req, res, next) {
   const { decision, reason } = req.body || {};
   if (decision === "approved") {
@@ -203,7 +190,6 @@ export async function decideLoanRequest(req, res, next) {
   });
 }
 
-// GET /api/loans/my-requests?tab=all|pending|approved|borrowed|returned|rejected&search=
 export async function getMyLoanRequests(req, res, next) {
   try {
     const result = await loanService.getMyLoanRequests(req.user.user_id, {
@@ -221,7 +207,6 @@ export async function getMyLoanRequests(req, res, next) {
   }
 }
 
-// GET /api/loans/my-notifications
 export async function getMyNotifications(req, res, next) {
   try {
     const notifications = await loanService.getMyNotifications(req.user.user_id);
@@ -234,7 +219,6 @@ export async function getMyNotifications(req, res, next) {
   }
 }
 
-// POST /api/loans/my-requests/:id/cancel
 export async function cancelLoanRequest(req, res, next) {
   try {
     const result = await loanService.cancelLoanRequest({
@@ -257,7 +241,6 @@ export async function cancelLoanRequest(req, res, next) {
   }
 }
 
-// GET /api/loans/history/export -> unduh laporan riwayat peminjaman (.xlsx) untuk Tendik & Kadep
 export async function exportLoanHistory(req, res, next) {
   try {
     const file = await loanExcelService.exportLoanHistoryToExcel(

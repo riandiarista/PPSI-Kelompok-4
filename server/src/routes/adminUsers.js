@@ -8,7 +8,6 @@ import { IS_FROZEN_SQL, parseFreezeInput } from "../services/accountFreeze.js";
 
 const router = Router();
 
-// Pendaftaran mandiri yang belum melengkapi profil (NIM & jurusan) — belum siap di-ACC Tendik
 const INCOMPLETE_PENDING_SQL = `(u.registration_status = 'pending'
   AND (NULLIF(TRIM(u.nim), '') IS NULL OR NULLIF(TRIM(u.jurusan), '') IS NULL))`;
 
@@ -20,7 +19,6 @@ async function findRole(roleName) {
   return rows[0] || null;
 }
 
-// Peminjaman yang masih berjalan (belum selesai) milik seorang peminjam
 async function hasActiveLoans(userId) {
   const { rows } = await db.query(
     `SELECT 1
@@ -50,10 +48,8 @@ function parseUserId(req, res) {
   return id;
 }
 
-// Semua endpoint admin pengguna hanya dapat diakses oleh role Tendik (kelolaAkun)
 router.use(authenticate, authorize(...ACCESS.kelolaAkun));
 
-// GET /api/admin/roles -> Daftar role yang tersedia dari database
 router.get("/roles", async (req, res) => {
   try {
     const { rows } = await db.query("SELECT role_id, role_name FROM roles ORDER BY role_id ASC");
@@ -63,7 +59,6 @@ router.get("/roles", async (req, res) => {
   }
 });
 
-// GET /api/admin/users -> Daftar pengguna dengan fitur pencarian dan filter
 router.get("/users", async (req, res) => {
   try {
     const search = String(req.query.search || "").trim();
@@ -72,7 +67,6 @@ router.get("/users", async (req, res) => {
     const providerFilter = String(req.query.provider || "").trim();
     const activeFilter = req.query.is_active;
 
-    // Pendaftaran yang profilnya belum lengkap belum boleh tampil untuk di-ACC
     const conditions = ["u.deleted_at IS NULL", `NOT ${INCOMPLETE_PENDING_SQL}`];
     const params = [];
 
@@ -151,7 +145,6 @@ router.get("/users", async (req, res) => {
 
     const { rows } = await db.query(query, params);
 
-    // Ambil statistik ringkas untuk tab filter
     const { rows: statsRows } = await db.query(`
       SELECT
         COUNT(*) AS total,
@@ -179,7 +172,6 @@ router.get("/users", async (req, res) => {
   }
 });
 
-// GET /api/admin/users/:id -> Detail pengguna
 router.get("/users/:id", async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -237,7 +229,6 @@ router.get("/users/:id", async (req, res) => {
   }
 });
 
-// POST /api/admin/users -> Pembuatan akun pengguna secara langsung oleh Tendik
 router.post("/users", async (req, res) => {
   try {
     const fullName = String(req.body?.full_name || "").trim();
@@ -248,7 +239,6 @@ router.post("/users", async (req, res) => {
     const jurusan = req.body?.jurusan !== undefined ? String(req.body.jurusan || "").trim() || null : null;
     const mustChangePassword = Boolean(req.body?.must_change_password);
 
-    // Validasi field wajib
     if (!fullName || fullName.length < 2) {
       return res.status(400).json({
         success: false,
@@ -278,7 +268,6 @@ router.post("/users", async (req, res) => {
       });
     }
 
-    // Periksa apakah role terdaftar di database
     const { rows: roleRows } = await db.query(
       "SELECT role_id, role_name FROM roles WHERE role_name = $1",
       [roleName]
@@ -293,7 +282,6 @@ router.post("/users", async (req, res) => {
 
     const roleId = roleRows[0].role_id;
 
-    // Periksa keunikan email
     const { rows: existingUser } = await db.query(
       "SELECT user_id FROM users WHERE LOWER(email) = $1",
       [email]
@@ -306,10 +294,8 @@ router.post("/users", async (req, res) => {
       });
     }
 
-    // Hash kata sandi menggunakan bcrypt
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // Akun yang dibuat Tendik otomatis berstatus aktif dan approved
     const { rows: createdRows } = await db.query(
       `INSERT INTO users (
         role_id, full_name, email, nim, jurusan, password_hash, is_active,
@@ -330,7 +316,6 @@ router.post("/users", async (req, res) => {
     const newUser = createdRows[0];
     newUser.role = roleName;
 
-    // Inisialisasi gamifikasi jika role Peminjam
     if (roleName === "Peminjam") {
       await db.query(
         "INSERT INTO user_gamifications (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
@@ -338,7 +323,6 @@ router.post("/users", async (req, res) => {
       );
     }
 
-    // Catat ke audit log
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, 'create_user', 'user', $2, $3)`,
@@ -364,8 +348,6 @@ router.post("/users", async (req, res) => {
   }
 });
 
-// POST /api/admin/users/:id/accept -> Menyetujui pendaftaran mandiri (Pending -> Approved)
-// Mendukung juga rute alternatif PUT /api/admin/users/:id/approve
 const handleApprove = async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -395,7 +377,6 @@ const handleApprove = async (req, res) => {
       });
     }
 
-    // Backend memvalidasi bahwa akun masih berstatus Pending
     if (targetUser.registration_status !== "pending") {
       return res.status(400).json({
         success: false,
@@ -403,8 +384,6 @@ const handleApprove = async (req, res) => {
       });
     }
 
-    // Tendik dapat menetapkan role akun baru saat menyetujui (#47).
-    // Tanpa input role, akun tetap menjadi Peminjam seperti alur pendaftaran mandiri.
     const requestedRole = String(req.body?.role || "").trim() || targetUser.role || ROLES.PEMINJAM;
     const role = await findRole(requestedRole);
     if (!role) {
@@ -430,7 +409,6 @@ const handleApprove = async (req, res) => {
     );
     updatedRows[0].role = role.role_name;
 
-    // Gamifikasi hanya untuk Peminjam
     if (role.role_name === ROLES.PEMINJAM) {
       await db.query(
         "INSERT INTO user_gamifications (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
@@ -438,7 +416,6 @@ const handleApprove = async (req, res) => {
       );
     }
 
-    // Catat ke audit log
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, 'approve_user_registration', 'user', $2, $3)`,
@@ -466,8 +443,6 @@ const handleApprove = async (req, res) => {
 router.post("/users/:id/accept", handleApprove);
 router.put("/users/:id/approve", handleApprove);
 
-// POST /api/admin/users/:id/decline -> Menolak pendaftaran mandiri (Pending -> Rejected)
-// Mendukung juga rute alternatif PUT /api/admin/users/:id/reject
 const handleDecline = async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -490,7 +465,6 @@ const handleDecline = async (req, res) => {
 
     const targetUser = userRows[0];
 
-    // Backend memvalidasi bahwa akun masih berstatus Pending
     if (targetUser.registration_status !== "pending") {
       return res.status(400).json({
         success: false,
@@ -510,7 +484,6 @@ const handleDecline = async (req, res) => {
       [req.user.user_id, reason || null, id]
     );
 
-    // Catat ke audit log
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, 'reject_user_registration', 'user', $2, $3)`,
@@ -538,7 +511,6 @@ const handleDecline = async (req, res) => {
 router.post("/users/:id/decline", handleDecline);
 router.put("/users/:id/reject", handleDecline);
 
-// PATCH /api/admin/users/:id/status -> Toggle status aktif / nonaktif akun
 router.patch("/users/:id/status", async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -568,7 +540,6 @@ router.patch("/users/:id/status", async (req, res) => {
       return res.status(404).json({ success: false, message: "Pengguna tidak ditemukan" });
     }
 
-    // Catat ke audit log
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, 'toggle_user_active', 'user', $2, $3)`,
@@ -592,7 +563,6 @@ router.patch("/users/:id/status", async (req, res) => {
   }
 });
 
-// PATCH /api/admin/users/:id/role -> Mengubah role akun oleh Tendik (#47)
 router.patch("/users/:id/role", async (req, res) => {
   try {
     const id = parseUserId(req, res);
@@ -634,7 +604,6 @@ router.patch("/users/:id/role", async (req, res) => {
       return res.status(400).json({ success: false, message: `Akun ini sudah memiliki role ${newRole.role_name}` });
     }
 
-    // Peminjam dengan peminjaman berjalan tidak boleh berganti role agar transaksinya tetap utuh
     if (target.role === ROLES.PEMINJAM && (await hasActiveLoans(id))) {
       return res.status(400).json({
         success: false,
@@ -643,7 +612,6 @@ router.patch("/users/:id/role", async (req, res) => {
       });
     }
 
-    // Jangan sampai tidak ada Kadep aktif yang bisa memproses persetujuan peminjaman
     if (target.role === ROLES.KADEP) {
       const { rows: kadepRows } = await db.query(
         `SELECT COUNT(*)::int AS total
@@ -705,8 +673,6 @@ router.patch("/users/:id/role", async (req, res) => {
   }
 });
 
-// POST /api/admin/users/:id/freeze -> Bekukan akun sementara sampai tanggal tertentu (#48)
-// Body: { until: ISO datetime, reason: string }
 router.post("/users/:id/freeze", async (req, res) => {
   try {
     const id = parseUserId(req, res);
@@ -785,7 +751,6 @@ router.post("/users/:id/freeze", async (req, res) => {
   }
 });
 
-// POST /api/admin/users/:id/unfreeze -> Cabut pembekuan sebelum masanya berakhir (#48)
 router.post("/users/:id/unfreeze", async (req, res) => {
   try {
     const id = parseUserId(req, res);
@@ -843,7 +808,6 @@ router.post("/users/:id/unfreeze", async (req, res) => {
   }
 });
 
-// DELETE /api/admin/users/:id -> Hapus akun pengguna oleh Tendik
 router.delete("/users/:id", async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -851,7 +815,6 @@ router.delete("/users/:id", async (req, res) => {
       return res.status(400).json({ success: false, message: "ID pengguna tidak valid" });
     }
 
-    // 1. Otorisasi ketat: hanya peran Tendik yang dapat menghapus akun
     if (req.user?.role !== "Tendik") {
       return res.status(403).json({
         success: false,
@@ -859,7 +822,6 @@ router.delete("/users/:id", async (req, res) => {
       });
     }
 
-    // 2. Cegah penghapusan diri sendiri
     if (id === req.user.user_id) {
       return res.status(400).json({
         success: false,
@@ -867,7 +829,6 @@ router.delete("/users/:id", async (req, res) => {
       });
     }
 
-    // 3. Periksa keberadaan target pengguna
     const { rows: userRows } = await db.query(
       `SELECT u.user_id, u.full_name, u.email, u.is_active, u.deleted_at, r.role_name AS role
          FROM users u
@@ -882,9 +843,6 @@ router.delete("/users/:id", async (req, res) => {
 
     const targetUser = userRows[0];
 
-    // 4. Validasi Integritas Data:
-    // Sebelum menghapus akun pengguna target, periksa apakah pengguna masih memiliki transaksi
-    // peminjaman yang berstatus aktif/berjalan atau tanggungan barang yang belum dikembalikan.
     const { rows: activeLoans } = await db.query(
       `SELECT lr.request_id, lr.request_status, lt.transaction_status
          FROM loan_requests lr
@@ -906,12 +864,6 @@ router.delete("/users/:id", async (req, res) => {
       });
     }
 
-    // 5. Penanganan Relasi Database:
-    // - Akun yang pernah terlibat peminjaman (sebagai peminjam maupun petugas), punya
-    //   riwayat poin/reward, atau tercatat sebagai pelaku di audit_logs TIDAK dihapus,
-    //   melainkan dinonaktifkan agar riwayat & laporan tetap utuh.
-    // - Akun tanpa riwayat tersebut (mis. baru daftar, disetujui/ditolak, belum pernah
-    //   meminjam) dihapus permanen.
     const { rows: historyRows } = await db.query(
       `SELECT 1 FROM (
          SELECT borrower_id AS uid FROM loan_requests WHERE borrower_id = $1
@@ -937,8 +889,6 @@ router.delete("/users/:id", async (req, res) => {
       try {
         await db.query("DELETE FROM users WHERE user_id = $1", [id]);
       } catch (err) {
-        // Masih ada relasi lain yang melindungi data (FK / audit_logs append-only):
-        // jangan gagal, nonaktifkan saja.
         if (err.code !== "23503" && !/append-only/i.test(err.message || "")) throw err;
         method = "deactivated";
       }
@@ -957,7 +907,6 @@ router.delete("/users/:id", async (req, res) => {
       );
     }
 
-    // 6. Catat aktivitas ke audit_logs
     await db.query(
       `INSERT INTO audit_logs (actor_user_id, action_type, entity_type, entity_id, details)
        VALUES ($1, $2, 'user', $3, $4)`,

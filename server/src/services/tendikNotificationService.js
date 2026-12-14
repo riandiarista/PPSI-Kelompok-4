@@ -1,9 +1,3 @@
-/**
- * tendikNotificationService.js — Background job & template email HTML responsif
- * untuk notifikasi ke Tenaga Kependidikan (Tendik) bahwa pengajuan peminjaman
- * telah DISETUJUI Kadep sehingga serah terima barang sudah boleh dilakukan.
- */
-
 import db from "../config/db.js";
 import { ROLES } from "../constants/roles.js";
 import { getTransporter, sendEmail } from "./emailService.js";
@@ -28,11 +22,6 @@ const activePromises = new Set();
 let isDraining = false;
 let autoNotifyInTest = false;
 
-/**
- * Mengatur apakah background job otomatis berjalan saat running di `node --test`.
- * Default false agar test suite lain (mis. approval.test.js) tidak mengirim email
- * SMTP sungguhan atau meninggalkan query pool terbuka setelah `db.end()`.
- */
 export function setAutoNotifyTendikInTest(enabled) {
   autoNotifyInTest = Boolean(enabled);
 }
@@ -41,10 +30,6 @@ function isRunningInTestContext() {
   return Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === "test";
 }
 
-/**
- * Membangun URL langsung ke halaman Serah Terima di dashboard Tendik,
- * dengan pengajuan terkait disorot (?request_id=...).
- */
 export function buildTendikHandoverUrl(requestId, clientBaseUrl = null) {
   const base = resolveClientBaseUrl(clientBaseUrl);
   return `${base}/tendik/serah-terima?request_id=${encodeURIComponent(String(requestId))}`;
@@ -74,16 +59,6 @@ function formatDateWib(value) {
   }).format(new Date(value));
 }
 
-/**
- * Membangun konten email (subject, text, html) untuk notifikasi ke Tendik.
- *
- * Urutan isi:
- *   1. Status persetujuan (disetujui oleh Kadep + waktu)
- *   2. Identitas peminjam (nama, NIM, jurusan, email)
- *   3. Detail barang (nama, kategori, kondisi, keperluan)
- *   4. Jadwal peminjaman & tanggal serah terima paling cepat
- *   5. Tombol CTA "Proses Serah Terima" ke halaman serah terima dashboard Tendik
- */
 export function buildLoanApprovedTendikEmail({
   requestId,
   tendikName = "Tenaga Kependidikan",
@@ -304,10 +279,6 @@ Email otomatis dari Enventory UNP. Mohon tidak membalas email ini.`;
   return { subject, text, html, handoverUrl: resolvedUrl };
 }
 
-/**
- * Mengambil detail pengajuan yang disetujui beserta identitas peminjam,
- * detail barang, dan informasi Kadep yang menyetujui.
- */
 export async function getApprovedLoanContext(requestId, client = db) {
   const { rows } = await client.query(
     `SELECT
@@ -352,10 +323,6 @@ export async function getApprovedLoanContext(requestId, client = db) {
   return { ...row, duration_days: durationDays };
 }
 
-/**
- * Daftar email Tendik yang boleh menerima notifikasi, dari env
- * TENDIK_NOTIFICATION_EMAILS (dipisah koma). Kosong/tidak diisi = semua Tendik aktif.
- */
 export function getTendikEmailWhitelist() {
   return String(process.env.TENDIK_NOTIFICATION_EMAILS || "")
     .split(",")
@@ -363,11 +330,6 @@ export function getTendikEmailWhitelist() {
     .filter(Boolean);
 }
 
-/**
- * Mengambil seluruh akun Tendik yang aktif, sudah disetujui, tidak terhapus,
- * dan tidak sedang dibekukan. Jika TENDIK_NOTIFICATION_EMAILS diisi, hanya
- * Tendik dengan email di daftar tersebut yang dikembalikan.
- */
 export async function getActiveTendikRecipients(client = db) {
   const whitelist = getTendikEmailWhitelist();
   const { rows } = await client.query(
@@ -387,10 +349,6 @@ export async function getActiveTendikRecipients(client = db) {
   return rows;
 }
 
-/**
- * Mengirim notifikasi email "siap serah terima" ke semua Tendik aktif.
- * Hanya dikirim jika pengajuan masih berstatus 'approved'.
- */
 export async function sendLoanApprovedNotificationToTendikNow({
   requestId,
   mailer = null,
@@ -538,7 +496,6 @@ async function processSingleJob(job) {
         alreadySentUserIds.add(uid);
       }
 
-      // Retry hanya untuk penerima yang gagal bila masih ada jatah percobaan
       if (result.failed > 0 && attempt < job.maxAttempts) {
         await sleep(job.retryDelayMs * attempt);
         continue;
@@ -582,11 +539,6 @@ function drainQueue() {
   activePromises.add(jobPromise);
 }
 
-/**
- * Menjadwalkan pengiriman notifikasi email "siap serah terima" ke Tendik secara
- * asynchronous (background job non-blocking). Endpoint persetujuan Kadep langsung
- * mendapat respons tanpa menunggu koneksi SMTP selesai.
- */
 export function enqueueLoanApprovedNotification(requestId, options = {}) {
   const reqId = Number(requestId);
   if (!Number.isInteger(reqId) || reqId <= 0) {
@@ -610,10 +562,6 @@ export function enqueueLoanApprovedNotification(requestId, options = {}) {
   return { queued: true, requestId: reqId };
 }
 
-/**
- * Menunggu seluruh antrean background job notifikasi Tendik selesai diproses
- * (berguna untuk pengujian terintegrasi yang deterministik).
- */
 export async function waitForTendikNotificationQueue() {
   await new Promise((resolve) => setImmediate(resolve));
   while (activePromises.size > 0 || pendingQueue.length > 0) {
