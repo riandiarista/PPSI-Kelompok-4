@@ -27,8 +27,9 @@ services:
         sync: false
       - key: JWT_EXPIRES_IN
         value: 8h
+      # Alamat frontend: dipakai untuk link di email notifikasi & CORS
       - key: CLIENT_URL
-        sync: false
+        value: https://ppsi-kelompok-4.vercel.app
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: AUTO_APPROVE_GOOGLE

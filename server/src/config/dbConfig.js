@@ -5,10 +5,14 @@
 export function buildPoolConfig() {
   const url = process.env.DATABASE_URL?.trim();
   if (url) {
+    const parsed = new URL(url);
+    const sslDisabled = parsed.searchParams.get("sslmode") === "disable";
+    // SSL diatur lewat opsi `ssl` di bawah (setara verify-full). sslmode dibuang dari URL
+    // supaya pg tidak menimpanya dan tidak memunculkan SECURITY WARNING di log.
+    parsed.searchParams.delete("sslmode");
     return {
-      connectionString: url,
-      // Neon mewajibkan SSL; sslmode di URL juga dihormati oleh pg.
-      ssl: /sslmode=disable/.test(url) ? false : { rejectUnauthorized: true },
+      connectionString: parsed.toString(),
+      ssl: sslDisabled ? false : { rejectUnauthorized: true },
       max: Number(process.env.DB_POOL_MAX) || 10,
     };
   }

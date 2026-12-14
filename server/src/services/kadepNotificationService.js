@@ -45,9 +45,33 @@ export function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+// Alamat frontend yang sudah di-deploy (Vercel) dan alamat dev lokal (Vite).
+export const PRODUCTION_CLIENT_URL = "https://ppsi-kelompok-4.vercel.app";
+const DEV_CLIENT_URL = "http://localhost:5173";
+
+const isLocalUrl = (url) => /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(url);
+
+// Alamat frontend untuk tombol/tautan di semua email. Urutan: override -> env CLIENT_URL
+// (alamat pertama bila dipisah koma) -> bawaan. Di production, alamat localhost tidak
+// pernah dipakai karena tidak bisa dibuka penerima email.
 export function resolveClientBaseUrl(overrideUrl = null) {
-  const raw = overrideUrl || process.env.CLIENT_URL || "http://localhost:5173";
-  return String(raw).trim().replace(/\/+$/, "");
+  const isProd = process.env.NODE_ENV === "production";
+  const fromEnv = String(process.env.CLIENT_URL || "").split(",")[0];
+  const candidate = String(overrideUrl || fromEnv).trim().replace(/\/+$/, "");
+
+  if (candidate && !(isProd && isLocalUrl(candidate))) return candidate;
+  return isProd ? PRODUCTION_CLIENT_URL : DEV_CLIENT_URL;
+}
+
+/** Peringatan saat start bila CLIENT_URL di production kosong / masih localhost. */
+export function warnIfClientUrlMisconfigured() {
+  if (process.env.NODE_ENV !== "production") return;
+  const fromEnv = String(process.env.CLIENT_URL || "").split(",")[0].trim();
+  if (!fromEnv || isLocalUrl(fromEnv)) {
+    console.warn(
+      `[PERINGATAN] CLIENT_URL kosong / masih localhost; link email memakai ${PRODUCTION_CLIENT_URL}.`
+    );
+  }
 }
 
 /**

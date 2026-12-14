@@ -32,7 +32,11 @@ app.use("/api/uploads", express.static(uploadsDir));
 // Middleware
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    // CLIENT_URL boleh berisi beberapa alamat dipisah koma
+    origin: (process.env.CLIENT_URL || "http://localhost:5173")
+      .split(",")
+      .map((u) => u.trim().replace(/\/+$/, ""))
+      .filter(Boolean),
   })
 );
 
