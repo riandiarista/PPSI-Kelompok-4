@@ -10,11 +10,16 @@ export function setTransporter(transporter) {
 }
 
 /**
- * Mendapatkan transporter nodemailer berdasarkan environment variable.
- * Mengembalikan null jika konfigurasi SMTP tidak lengkap.
+ * Mendapatkan transporter berdasarkan environment variable. Urutan: transporter kustom
+ * (testing) -> Apps Script (bila GAS_MAIL_URL & GAS_MAIL_SECRET diisi) -> SMTP.
+ * Mengembalikan null jika tidak ada yang terkonfigurasi.
+ *
+ * Layanan notifikasi memanggil sendEmail(..., mailer || getTransporter()), jadi Apps Script
+ * harus dipilih DI SINI; kalau tidak, transporter SMTP ikut terkirim dan Apps Script terlewati.
  */
 export function getTransporter() {
   if (customTransporter) return customTransporter;
+  if (isAppsScriptConfigured()) return appsScriptTransporter;
 
   const host = process.env.SMTP_HOST;
   const port = Number(process.env.SMTP_PORT) || 587;
@@ -81,6 +86,11 @@ async function sendViaAppsScript({ from, to, subject, text, html }) {
   return { success: true };
 }
 
+/** Transporter berantarmuka nodemailer (sendMail) yang mengirim lewat Apps Script. */
+const appsScriptTransporter = {
+  sendMail: (message) => sendViaAppsScript(message),
+};
+
 /**
  * Mengirim email. Urutan: transporter yang di-inject / mock -> Apps Script (bila
  * GAS_MAIL_URL & GAS_MAIL_SECRET diisi) -> SMTP. Jika tidak ada yang terkonfigurasi,
@@ -96,11 +106,6 @@ async function sendViaAppsScript({ from, to, subject, text, html }) {
  */
 export async function sendEmail({ to, subject, text, html }, mailer = null) {
   const from = process.env.MAIL_FROM || process.env.SMTP_USER || "no-reply@enventory.unp.ac.id";
-
-  if (!mailer && !customTransporter && isAppsScriptConfigured()) {
-    return sendViaAppsScript({ from, to, subject, text, html });
-  }
-
   const transporter = mailer || getTransporter();
 
   if (!transporter) {
