@@ -24,7 +24,7 @@ services:
       - key: JWT_EXPIRES_IN
         value: 8h
       - key: CLIENT_URL
-        value: https://ppsi-kelompok-4.vercel.app
+        value: https://enventory-unp.vercel.app,https://ppsi-kelompok-4.vercel.app
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: AUTO_APPROVE_GOOGLE

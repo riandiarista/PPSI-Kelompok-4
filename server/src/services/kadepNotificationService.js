@@ -35,7 +35,7 @@ export function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-export const PRODUCTION_CLIENT_URL = "https://ppsi-kelompok-4.vercel.app";
+export const PRODUCTION_CLIENT_URL = "https://enventory-unp.vercel.app";
 const DEV_CLIENT_URL = "http://localhost:5173";
 
 const isLocalUrl = (url) => /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(url);
